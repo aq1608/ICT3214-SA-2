@@ -9,6 +9,10 @@ augmentation, real-time streaming, and a dashboard.
 > their package. The shared `bfp.contracts` package is already implemented -
 > import from it, do not edit it without telling the team (it is the contract
 > everyone depends on).
+>
+> This folder (`ICT3214-SA-2/`) is the repository root. All paths below are
+> relative to it, and all commands are run from here (it already contains
+> `pyproject.toml`, `bfp/`, `tests/`, etc.) - there is no nested project folder.
 
 ## Before you code: dataset address check (Members 1 & 5)
 
@@ -19,12 +23,13 @@ anonymised, demonstrate attribution on a small **real-address subgraph** built
 from the Ransomwhere/OFAC feeds (pull their transactions via a public
 block-explorer API), while detection stays benchmarked on Elliptic. The address
 canonicaliser tolerates opaque ids by default (`address.strict_address_format:
-false` in `configs/default.yaml`). See Task 0 in the spec `tasks.md`.
+false` in `configs/default.yaml`). See Task 0 in the project spec.
 
 ## Quick start (venv)
 
+Run from the repository root (the folder containing this README):
+
 ```bash
-cd ICT3214-SA-2
 python -m venv .venv
 .venv\Scripts\activate          # Windows PowerShell
 pip install -e .[dev]            # core + pytest/hypothesis
@@ -36,14 +41,16 @@ pip install -e .[dev]            # core + pytest/hypothesis
 pytest                           # contracts tests pass; member tests are skipped
 ```
 
+If `python` is not a full CPython on your machine, use your interpreter
+explicitly, e.g. `py -3.11 -m venv .venv` on Windows.
+
 ## Run with Docker (reproducible, once implemented)
 
 A CPU-only `Dockerfile` and `docker-compose.yml` are scaffolded for a one-command
 run. Member 6 fills `requirements.lock` with a pinned, tested dependency set and
-uncomments the lock install in the `Dockerfile`. Then:
+uncomments the lock install in the `Dockerfile`. Then, from the repository root:
 
 ```bash
-cd ICT3214-SA-2
 docker compose up            # `demo` regenerates artifacts/, `dashboard` serves on :8501
 ```
 
@@ -51,7 +58,10 @@ Keep the venv route above as well - markers may not have Docker.
 
 ## Package layout
 
+All paths are relative to this repository root (`ICT3214-SA-2/`):
+
 ```
+pyproject.toml   installable package `bfp` (this repo is the root)
 bfp/
   contracts/   SHARED, implemented. Frozen data models + Protocols. Import only from here.
   data/        Member 1  - graph build, temporal split, address_index
@@ -83,10 +93,11 @@ Dockerfile, docker-compose.yml, requirements.lock   reproducible-run scaffolding
 | 5      | `bfp.attribute`, `bfp.explain`   | feed/cluster/ATT&CK/STIX, SubgraphX+GNNExplainer, fund-flow, report |
 | 6      | `bfp.eval`, `bfp.stream`, `bfp.dashboard` | `EvaluatorImpl`, `StreamingScorerImpl`, multi-page dashboard |
 
-Full requirements, design, and the detailed task lists live in the spec at
-`../.kiro/specs/blockchain-forensics-pipeline/` (`requirements.md`,
-`design.md`, `tasks.md`, `skeleton-tasks.md`). Your individual briefs explain
-the methods and references for your stage.
+The full requirements, design, and detailed task lists are maintained in the
+project spec (Kiro `blockchain-forensics-pipeline` spec: `requirements.md`,
+`design.md`, `tasks.md`, `skeleton-tasks.md`), kept alongside this repo by the
+project owner. Your individual briefs explain the methods and references for
+your stage.
 
 ## Rules for filling in stubs
 
@@ -108,6 +119,6 @@ the methods and references for your stage.
 
 ## After everyone fills in their stubs
 
-The owner runs the full `tasks.md` to complete missing pieces, wire the
+The owner runs the full task plan to complete missing pieces, wire the
 end-to-end pipeline and reproducible demo, pin dependencies + Docker, run all
 tests (including the 11 property-based tests), troubleshoot, and enhance.
