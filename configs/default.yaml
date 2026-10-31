@@ -1,0 +1,47 @@
+# Default configuration for the bfp pipeline.
+# Group mates: extend this with your package-specific settings.
+
+seed: 42
+
+split:
+  # Temporal split cut points (by Elliptic time_step, 1..49).
+  t_train_end: 34
+  t_val_end: 42
+
+address:
+  # When false (default), opaque/anonymised dataset ids are normalized and kept
+  # as canonical keys. Set true only for real-address datasets to reject non
+  # Base58/bech32 input.
+  strict_address_format: false
+
+detect:
+  # Placeholder hyperparameters - owners (Members 3 & 4) refine these.
+  random_forest:
+    n_estimators: 200
+  graphsage:
+    hidden_dim: 128
+    num_layers: 2
+  temporal_gnn:
+    hidden_dim: 128
+  subgraph_contrastive:
+    hidden_dim: 128
+
+synth:
+  # Acceptance thresholds for synthetic-data validation (Member 2).
+  mmd_max: 0.1
+  wasserstein_max: 0.1
+
+stream:
+  # Window size unit depends on the data source:
+  #   time_steps  -> for Elliptic replay (49 discrete ~2-week buckets)
+  #   seconds     -> for a real per-event-timestamp source
+  window_unit: time_steps
+  window_steps: 3
+  window_size_seconds: 3600   # used only when window_unit = seconds
+  latency_budget_ms: 2000
+  operating_threshold: 0.5
+
+explain:
+  max_hops: 5
+  subgraphx_time_budget_s: 60
+  queue_capacity: 10000

@@ -1,0 +1,21 @@
+# Pinned CPU-only dependency set (owner: Member 6 / integrator).
+#
+# Placeholder. Fill with ONE tested, mutually-compatible set of versions so every
+# teammate installs the same stack. CPU-only wheels for torch / PyG / PyG-Temporal
+# are the ones most likely to drift, so pin those first, e.g.:
+#
+#   numpy==<pinned>
+#   pandas==<pinned>
+#   networkx==<pinned>
+#   torch==<pinned>+cpu
+#   torch-geometric==<pinned>
+#   torch-geometric-temporal==<pinned>
+#   scikit-learn==<pinned>
+#   imbalanced-learn==<pinned>
+#   sdv==<pinned>
+#   stix2==<pinned>
+#   streamlit==<pinned>
+#   pytest==<pinned>
+#   hypothesis==<pinned>
+#
+# Generate with:  pip freeze > requirements.lock   (after a clean, working install)

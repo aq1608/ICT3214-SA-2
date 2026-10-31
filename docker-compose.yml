@@ -1,0 +1,17 @@
+# Reproducible demo + dashboard (owner: Member 6 / integrator).
+services:
+  demo:
+    build: .
+    command: python scripts/demo.py --seed 42
+    volumes:
+      - ./artifacts:/app/artifacts
+
+  dashboard:
+    build: .
+    command: streamlit run bfp/dashboard/app.py --server.port 8501 --server.address 0.0.0.0
+    ports:
+      - "8501:8501"
+    volumes:
+      - ./artifacts:/app/artifacts
+    depends_on:
+      - demo
