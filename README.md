@@ -82,20 +82,157 @@ Dockerfile, docker-compose.yml, requirements.lock   reproducible-run scaffolding
 .github/workflows/ci.yml                             runs pytest on push/PR
 ```
 
-## Who owns what
-
-| Member | Package(s)                       | Key deliverables |
-|--------|----------------------------------|------------------|
-| 1      | `bfp.data`                       | `GraphBuilderImpl`, `TemporalSplitterImpl`, `AddressCanonicalizerImpl` |
-| 2      | `bfp.synth`                      | 5 generators (SYNTHETIC-stamped) + `DistributionValidatorImpl` |
-| 3      | `bfp.detect` (baseline, graphsage)| `RandomForestDetector`, `IsolationForestDetector`, `GraphSageDetector` |
-| 4      | `bfp.detect` (temporal, subgraph, compare) | `TemporalGnnDetector`, `SubgraphContrastiveDetector`, `compare_models` |
-| 5      | `bfp.attribute`, `bfp.explain`   | feed/cluster/ATT&CK/STIX, SubgraphX+GNNExplainer, fund-flow, report |
-| 6      | `bfp.eval`, `bfp.stream`, `bfp.dashboard` | `EvaluatorImpl`, `StreamingScorerImpl`, multi-page dashboard |
+## Who owns what - exact deliverables
 
 Everything you need to build your package is in this README, your stub's
 signatures and docstrings, and the shared `bfp.contracts` types. Your individual
-brief explains the methods and references for your stage.
+brief explains the methods and references for your stage. The tables below list
+the **exact files to implement**, the **config keys** you own, and the
+**external data/libraries** you need.
+
+### Member 1 - `bfp.data` (data foundation; build FIRST)
+
+| Implement (file) | What the class/function must do |
+|---|---|
+| `bfp/data/builder.py` | `GraphBuilderImpl.build(raw_dir, cfg) -> GraphArtifacts` - ingest raw CSVs, contiguous node ids, features/time_step/labels, provenance REAL, `validate_graph`, `SchemaError` on bad columns |
+| `bfp/data/split.py` | `TemporalSplitterImpl.split(graph, rule) -> SplitAssignment` - temporal split, no leakage, `LeakageError` on bad cut points |
+| `bfp/data/address.py` | `AddressCanonicalizerImpl.canonicalize(address)` (idempotent; tolerates opaque ids) + `build_index(graph, feeds) -> AddressIndex`; write `artifacts/address_index.parquet` |
+
+- **Produces (artifacts):** `artifacts/graph/`, `artifacts/splits/`, `artifacts/address_index.parquet`
+- **Config keys you own:** `seed`, `split.t_train_end`, `split.t_val_end`, `address.strict_address_format`
+- **Un-skip test:** `tests/properties/test_data_properties.py`
+- **External data:** [Elliptic (Kaggle)](https://www.kaggle.com/datasets/ellipticco/elliptic-data-set) - [Elliptic++ (GitHub)](https://github.com/git-disl/EllipticPlusPlus) - [Elliptic2 (arXiv:2404.19109)](https://arxiv.org/abs/2404.19109)
+
+### Member 2 - `bfp.synth` (synthetic data; after Member 1)
+
+| Implement (file) | What the class/function must do |
+|---|---|
+| `bfp/synth/generators.py` | `SmoteGenerator`, `GraphSmoteGenerator`, `CtganGenerator`, `TvaeGenerator`, `DiGressGenerator` - each `fit`/`generate`; stamp every row `Provenance.SYNTHETIC`; raise if `generate` before `fit`; never emit a real held-out row |
+| `bfp/synth/validate.py` | `DistributionValidatorImpl.mmd(...)`, `.wasserstein1(...)` on degree + clustering-coefficient distributions |
+
+- **Produces (artifacts):** `artifacts/synth/` (augmented sets with provenance flags), a validation report (MMD/Wasserstein tables)
+- **Config keys you own:** `synth.mmd_max`, `synth.wasserstein_max`
+- **Un-skip test:** `tests/properties/test_synth_properties.py`
+- **External libraries/sources:** [imbalanced-learn SMOTE](https://imbalanced-learn.org) - [SDV CTGAN/TVAE](https://docs.sdv.dev) - [GraphSMOTE (arXiv:2103.08826)](https://arxiv.org/abs/2103.08826) - [DiGress (arXiv:2209.14734)](https://arxiv.org/abs/2209.14734) - [AMLSim](https://github.com/IBM/AMLSim) - [IBM IT-AML / AMLworld (arXiv:2306.16424)](https://arxiv.org/abs/2306.16424)
+
+### Member 3 - `bfp.detect` baseline + static (after Members 1, 2, 6)
+
+| Implement (file) | What the class/function must do |
+|---|---|
+| `bfp/detect/baseline.py` | `RandomForestDetector`, `IsolationForestDetector` - classical baseline/control; class-weighted; `fit`/`score`/`save`/`load` |
+| `bfp/detect/graphsage.py` | `GraphSageDetector` - static GNN; class-weighted / focal loss; `fit`/`score`/`save`/`load` |
+
+- Both subclass `bfp/detect/base.py` `BaseDetector` (implements `DetectorInference`). Do NOT change the base signatures.
+- **Produces (artifacts):** `artifacts/checkpoints/<model>/`, and an `EvaluationResult` per model to `artifacts/results/*.json`
+- **Config keys you own:** `detect.random_forest`, `detect.graphsage`
+- **Un-skip test:** `tests/properties/test_detect_properties.py` (shared with Member 4 - coordinate)
+- **External libraries:** [scikit-learn](https://scikit-learn.org) - [PyTorch Geometric (GraphSAGE)](https://pytorch-geometric.readthedocs.io)
+
+### Member 4 - `bfp.detect` temporal + subgraph + comparison (after Members 1, 2, 6)
+
+| Implement (file) | What the class/function must do |
+|---|---|
+| `bfp/detect/temporal.py` | `TemporalGnnDetector` (TGN/TGAT) - dynamic GNN; focal loss; `fit`/`score`/`save`/`load` |
+| `bfp/detect/subgraph_contrastive.py` | `SubgraphContrastiveDetector` - SOTA target; focal loss; `fit`/`score`/`save`/`load` |
+| `bfp/detect/compare.py` | `compare_models(graph, split) -> DetectorInference` - train/evaluate all four via the shared `Evaluator` on identical splits; export the **winning detector** |
+
+- **Produces (artifacts):** `artifacts/checkpoints/`, the 4-model comparison table, the winning-detector checkpoint handed to Members 5 & 6
+- **Config keys you own:** `detect.temporal_gnn`, `detect.subgraph_contrastive`
+- **Un-skip test:** `tests/properties/test_detect_properties.py` (shared with Member 3)
+- **External libraries/sources:** [PyG-Temporal](https://pytorch-geometric-temporal.readthedocs.io) - [Elliptic2 (arXiv:2404.19109)](https://arxiv.org/abs/2404.19109) - [Subgraph contrastive (doi:10.3390/e26030211)](https://doi.org/10.3390/e26030211) - [TGN (arXiv:2006.10637)](https://arxiv.org/abs/2006.10637) - [EvolveGCN (arXiv:1902.10191)](https://arxiv.org/abs/1902.10191)
+
+### Member 5 - `bfp.attribute` + `bfp.explain` (after the winning detector)
+
+| Implement (file) | What the class/function must do |
+|---|---|
+| `bfp/attribute/feeds.py` | `FeedMatcherImpl.match(...)` - honest matching; hit iff canonical key byte-equals a validated feed entry; schema-validate feeds |
+| `bfp/attribute/cluster.py` | `ActorClustererImpl.cluster(...)` - group into actors; `unattributed` when no feed match |
+| `bfp/attribute/attack.py` | `AttackMapperImpl.map_techniques(...)` - map to MITRE ATT&CK ids; none when no criteria met |
+| `bfp/attribute/stix.py` | `StixExporterImpl.export(...)` - schema-valid STIX 2.1 bundle; `StixValidationError` on invalid |
+| `bfp/explain/queue.py` | `ExplanationQueue.enqueue(...)` + worker - offline/async, 10000-cap, never blocks detection |
+| `bfp/explain/explainer.py` | `SubgraphXExplainer` (primary) + `GnnExplainerBaseline` (fallback) - connected subgraph + fidelity/sparsity |
+| `bfp/explain/flow.py` | `FundFlowTracerImpl.trace(...)` - fund-flow paths within <=5 hops |
+| `bfp/explain/report.py` | `ForensicReporterImpl.render(...)` - verdict + attribution + ATT&CK + STIX ref + path + fidelity/sparsity |
+
+- **Consumes:** winning detector (`DetectorInference`) from Member 4, `address_index` from Member 1
+- **Produces (artifacts):** `artifacts/reports/` (STIX bundles + forensic reports)
+- **Un-skip tests:** `tests/properties/test_attribute_properties.py`, `tests/properties/test_explain_properties.py`
+- **External libraries/sources:** [OFAC SDN](https://ofac.treasury.gov) - [Ransomwhere (doi:10.5281/zenodo.6512122)](https://doi.org/10.5281/zenodo.6512122) - [CryptoScamDB](https://cryptoscamdb.org) - [MITRE ATT&CK](https://attack.mitre.org) - [STIX 2.1 (OASIS)](https://docs.oasis-open.org/cti/stix/v2.1/stix-v2.1.html) - [python-stix2](https://stix2.readthedocs.io) - [SubgraphX (arXiv:2102.05152)](https://arxiv.org/abs/2102.05152) - [GNNExplainer (arXiv:1903.03894)](https://arxiv.org/abs/1903.03894)
+
+### Member 6 - `bfp.eval` + `bfp.stream` + `bfp.dashboard` (eval EARLY; stream/dashboard last)
+
+| Implement (file) | What the class/function must do |
+|---|---|
+| `bfp/eval/evaluator.py` | `EvaluatorImpl.evaluate(y_true, y_score) -> EvaluationResult` - ONE code path for all detectors; AUPRC primary + P/R/F1 @ p95-p99 + attribution + timing; raise on bad input |
+| `bfp/stream/scorer.py` | `StreamingScorerImpl.ingest(...)`, `.score_window(t)` - sliding-window; window unit per config; out-of-order reject; 2000 ms budget + degraded mode; forward above-threshold to Feed_Matcher |
+| `bfp/dashboard/app.py` | `main()` shell + page router over `PAGES` |
+| `bfp/dashboard/pages.py` | `overview`, `model_comparison`, `live_stream`, `entity_investigation`, `fund_flow_view`, `synthetic_validation`, `downloads` - read precomputed `artifacts/` only |
+
+- **`bfp.eval` is needed EARLY** (Members 3 & 4 depend on it). Build it right after Member 1.
+- **Config keys you own:** `stream.window_unit`, `stream.window_steps`, `stream.window_size_seconds`, `stream.latency_budget_ms`, `stream.operating_threshold`
+- **Un-skip tests:** `tests/properties/test_eval_properties.py`, `tests/properties/test_stream_properties.py`
+- **External libraries/sources:** [PyG-Temporal (arXiv:2104.07788)](https://arxiv.org/abs/2104.07788) - [Streamlit](https://streamlit.io)
+
+## Progress checklist (keep this up to date)
+
+Tick a box when the file is implemented, imports cleanly, and its test passes
+(un-skipped). **If you use a coding agent, instruct it to update this checklist
+in `README.md` as part of the same change** - mark each item `[x]` only when the
+`raise NotImplementedError` is gone, the signature is unchanged, and the relevant
+test is passing. Note the date/author next to a completed section if useful.
+
+**Shared (owner)**
+- [x] `bfp/contracts/*` implemented (frozen data models, Protocols, validation)
+- [x] Skeleton scaffolding, configs, Docker, CI, tests layout
+
+**Member 1 - `bfp.data`**
+- [ ] `bfp/data/builder.py` - `GraphBuilderImpl.build`
+- [ ] `bfp/data/split.py` - `TemporalSplitterImpl.split`
+- [ ] `bfp/data/address.py` - `AddressCanonicalizerImpl` + `build_index`
+- [ ] `tests/properties/test_data_properties.py` un-skipped and passing
+- [ ] Dataset address check done (real vs anonymised; attribution data path chosen)
+
+**Member 2 - `bfp.synth`**
+- [ ] `bfp/synth/generators.py` - 5 generators (SYNTHETIC-stamped)
+- [ ] `bfp/synth/validate.py` - `DistributionValidatorImpl`
+- [ ] `tests/properties/test_synth_properties.py` un-skipped and passing
+
+**Member 3 - `bfp.detect` (baseline, graphsage)**
+- [ ] `bfp/detect/baseline.py` - RF / IsolationForest
+- [ ] `bfp/detect/graphsage.py` - GraphSAGE
+- [ ] contributes to `tests/properties/test_detect_properties.py`
+
+**Member 4 - `bfp.detect` (temporal, subgraph, compare)**
+- [ ] `bfp/detect/temporal.py` - Temporal GNN
+- [ ] `bfp/detect/subgraph_contrastive.py` - Subgraph-Contrastive
+- [ ] `bfp/detect/compare.py` - `compare_models` + winning-detector export
+- [ ] `tests/properties/test_detect_properties.py` un-skipped and passing
+
+**Member 5 - `bfp.attribute` + `bfp.explain`**
+- [ ] `bfp/attribute/feeds.py` - `FeedMatcherImpl`
+- [ ] `bfp/attribute/cluster.py` - `ActorClustererImpl`
+- [ ] `bfp/attribute/attack.py` - `AttackMapperImpl`
+- [ ] `bfp/attribute/stix.py` - `StixExporterImpl`
+- [ ] `bfp/explain/queue.py` - `ExplanationQueue`
+- [ ] `bfp/explain/explainer.py` - SubgraphX + GNNExplainer
+- [ ] `bfp/explain/flow.py` - `FundFlowTracerImpl`
+- [ ] `bfp/explain/report.py` - `ForensicReporterImpl`
+- [ ] `tests/properties/test_attribute_properties.py` un-skipped and passing
+- [ ] `tests/properties/test_explain_properties.py` un-skipped and passing
+
+**Member 6 - `bfp.eval` + `bfp.stream` + `bfp.dashboard`**
+- [ ] `bfp/eval/evaluator.py` - `EvaluatorImpl` (build EARLY)
+- [ ] `bfp/stream/scorer.py` - `StreamingScorerImpl`
+- [ ] `bfp/dashboard/app.py` - shell + router
+- [ ] `bfp/dashboard/pages.py` - 7 pages
+- [ ] `tests/properties/test_eval_properties.py` un-skipped and passing
+- [ ] `tests/properties/test_stream_properties.py` un-skipped and passing
+
+**Integration (owner, after the above)**
+- [ ] `bfp/pipeline.py` - end-to-end `run_pipeline`
+- [ ] `scripts/fetch_data.py` - dataset + feed download
+- [ ] `scripts/demo.py` - one-command reproducible demo
+- [ ] `requirements.lock` pinned; Docker + compose verified on a clean machine
 
 ## Rules for filling in stubs
 
@@ -114,6 +251,11 @@ brief explains the methods and references for your stage.
    (especially the dashboard; put work inside `main()`).
 6. **Dashboard and demo read precomputed `artifacts/` only** - never train or
    score live in the dashboard, so the demo stays fast and won't crash on stage.
+7. **Update the Progress checklist above.** When a file is done, tick its box in
+   this README in the same commit. **If you are using a coding agent, instruct it
+   to update the Progress checklist in `README.md` as part of the same change** -
+   it must only mark an item `[x]` when the `raise NotImplementedError` is gone,
+   the signature is unchanged, and the item's test passes.
 
 ## Build order (who unblocks whom)
 
