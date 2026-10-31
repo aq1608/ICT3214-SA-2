@@ -23,7 +23,7 @@ anonymised, demonstrate attribution on a small **real-address subgraph** built
 from the Ransomwhere/OFAC feeds (pull their transactions via a public
 block-explorer API), while detection stays benchmarked on Elliptic. The address
 canonicaliser tolerates opaque ids by default (`address.strict_address_format:
-false` in `configs/default.yaml`). See Task 0 in the project spec.
+false` in `configs/default.yaml`). Do this address check before building the attribution demo.
 
 ## Quick start (venv)
 
@@ -93,11 +93,9 @@ Dockerfile, docker-compose.yml, requirements.lock   reproducible-run scaffolding
 | 5      | `bfp.attribute`, `bfp.explain`   | feed/cluster/ATT&CK/STIX, SubgraphX+GNNExplainer, fund-flow, report |
 | 6      | `bfp.eval`, `bfp.stream`, `bfp.dashboard` | `EvaluatorImpl`, `StreamingScorerImpl`, multi-page dashboard |
 
-The full requirements, design, and detailed task lists are maintained in the
-project spec (Kiro `blockchain-forensics-pipeline` spec: `requirements.md`,
-`design.md`, `tasks.md`, `skeleton-tasks.md`), kept alongside this repo by the
-project owner. Your individual briefs explain the methods and references for
-your stage.
+Everything you need to build your package is in this README, your stub's
+signatures and docstrings, and the shared `bfp.contracts` types. Your individual
+brief explains the methods and references for your stage.
 
 ## Rules for filling in stubs
 
@@ -117,8 +115,27 @@ your stage.
 6. **Dashboard and demo read precomputed `artifacts/` only** - never train or
    score live in the dashboard, so the demo stays fast and won't crash on stage.
 
-## After everyone fills in their stubs
+## Build order (who unblocks whom)
 
-The owner runs the full task plan to complete missing pieces, wire the
-end-to-end pipeline and reproducible demo, pin dependencies + Docker, run all
-tests (including the 11 property-based tests), troubleshoot, and enhance.
+`bfp.contracts` is already implemented, so everyone can start coding against the
+shared types and mock upstream artifacts (via `tests/conftest.py`) from day one.
+That said, real end-to-end runs depend on this order:
+
+1. **Member 1 (`bfp.data`) - do this first.** The graph, temporal splits, and
+   `address_index` are the foundation every other package consumes. Freeze the
+   `GraphArtifacts` / `SplitAssignment` / `AddressIndex` outputs early so the
+   rest of the team can switch from mocks to real data.
+2. **Member 6 (`bfp.eval`) and Member 2 (`bfp.synth`) - next, in parallel.** The
+   detectors need the shared `Evaluator` (so all four are scored identically) and
+   Member 2's augmented training data. Both depend only on Member 1.
+3. **Members 3 & 4 (`bfp.detect`) - after 1, 2, 6.** Train the four detectors on
+   identical splits, compare them, and export the **winning detector** behind the
+   `DetectorInference` interface.
+4. **Member 5 (`bfp.attribute`, `bfp.explain`) and Member 6 (`bfp.stream`,
+   `bfp.dashboard`) - last.** These consume the winning detector and Member 1's
+   `address_index`, so they land after the detector is chosen (they can develop
+   against a mock detector in the meantime).
+
+In short: **Member 1 is the critical blocker** - prioritise it. Members 2 and 6's
+evaluator come next, then the detectors, then attribution/explainability/streaming
+/dashboard. Use the `bfp.contracts` mocks so no one is idle while waiting.
