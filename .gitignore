@@ -27,3 +27,6 @@ artifacts/*
 .DS_Store
 .idea/
 .vscode/
+
+# Mock data (python -m bfp.data.mock)
+data/mock/

@@ -3,10 +3,29 @@
 
 seed: 42
 
+data:
+  # Member 1. Build with:  python scripts/build_data.py --config configs/default.yaml
+  # dataset: elliptic | elliptic++ | elliptic++wallets | elliptic2
+  dataset: elliptic
+  raw_dir: data/raw          # Kaggle / Google-Drive folders unzipped here (searched recursively)
+  feeds_dir: data/raw/feeds  # OFAC / Ransomwhere / CryptoScamDB files (see scripts/fetch_data.py)
+  out_dir: artifacts         # -> artifacts/graph, artifacts/splits, artifacts/address_index.parquet
+  # all | local (Weber "LF", 93 local feats) | elliptic (Weber "AF", 165 feats; drops Elliptic++ extras)
+  feature_set: all
+  normalize: auto            # auto | none | zscore | log1p_zscore (stats fitted on t <= t_train_end)
+
 split:
-  # Temporal split cut points (by Elliptic time_step, 1..49).
-  t_train_end: 34
-  t_val_end: 42
+  # Temporal split cut points (by Elliptic time_step, 1..49). Labelled nodes only.
+  #   train: t <= 29   val: 30..34   test: 35..49
+  # Test = 35..49 is EXACTLY the Weber et al. (2019) test set, so our illicit F1 is
+  # directly comparable to the published 0.796. After tuning on val, refit on 1..34
+  # (train+val) to match Weber's training window. (Was 34/42, which made the test set
+  # 43..49 only - the post-dark-market-shutdown steps - and not comparable.)
+  t_train_end: 29
+  t_val_end: 34
+  # Elliptic2 has no timestamps -> random subgraph split, stratified by label.
+  elliptic2_train_frac: 0.8
+  elliptic2_val_frac: 0.1
 
 address:
   # When false (default), opaque/anonymised dataset ids are normalized and kept
@@ -28,8 +47,25 @@ detect:
 
 synth:
   # Acceptance thresholds for synthetic-data validation (Member 2).
+  # mmd = RBF-kernel MMD (median-heuristic bandwidth, range 0..1.41);
+  # wasserstein = W1 in units of the real sample's std. Both: 0 = identical.
   mmd_max: 0.1
   wasserstein_max: 0.1
+  # Run with:  python scripts/run_synth.py --config configs/default.yaml
+  methods: [smote, graphsmote, ctgan, tvae, digress]
+  target_ratio: 0.333        # train illicit:licit after augmentation (1:3); real train is ~1:9
+  holdout_frac: 0.2          # real illicit rows / subgraphs held out of fitting for honest validation
+  smote: {k_neighbors: 5}
+  graphsmote: {k_neighbors: 5, hops: 2, emb_dim: 64, edge_threshold: 0.5}
+  ctgan: {epochs: 100, batch_size: 500}
+  tvae: {epochs: 100, batch_size: 500}
+  digress:
+    max_nodes: 12            # Elliptic2 suspicious subgraphs: median 3, max 30 nodes
+    hops: 2
+    diffusion_steps: 50
+    hidden: [128, 128]
+    max_iter: 60
+    max_graphs: 2000
 
 stream:
   # Window size unit depends on the data source:

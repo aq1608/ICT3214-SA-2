@@ -12,19 +12,22 @@ dependencies = [
     "pandas",
     "networkx",
     "pyyaml",
+    "pyarrow",        # parquet: node_map / address_index (Member 1)
+    "scipy",
+    "scikit-learn",   # SMOTE / GraphSMOTE / DiGress denoiser (Member 2), baselines (Member 3)
 ]
 
 [project.optional-dependencies]
 graphml = ["torch", "torch-geometric", "torch-geometric-temporal"]
 imbalance = ["scikit-learn", "imbalanced-learn"]
-synth = ["sdv"]
+synth = ["sdv", "matplotlib"]   # CTGAN/TVAE (pulls torch) + validation plots
 attribution = ["stix2"]
 ui = ["streamlit"]
 dev = ["pytest", "hypothesis"]
 # Convenience: everything needed to run the full pipeline.
 all = [
     "torch", "torch-geometric", "torch-geometric-temporal",
-    "scikit-learn", "imbalanced-learn", "sdv", "stix2", "streamlit",
+    "scikit-learn", "imbalanced-learn", "sdv", "matplotlib", "stix2", "streamlit",
 ]
 
 [project.scripts]
@@ -36,3 +39,9 @@ include = ["bfp*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["slow: trains a neural generator (CTGAN/TVAE); skipped automatically if SDV is missing"]
+filterwarnings = [
+    "ignore::sklearn.exceptions.ConvergenceWarning",
+    "ignore:We strongly recommend saving the metadata:UserWarning",
+    "ignore:Got `batch_size` less than 1:UserWarning",
+]

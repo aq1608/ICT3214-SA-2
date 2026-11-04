@@ -74,8 +74,10 @@ bfp/
   dashboard/   Member 6  - Streamlit app (app.py shell + pages.py: overview, model_comparison,
                            live_stream, entity_investigation, fund_flow_view,
                            synthetic_validation, downloads)
-configs/       default.yaml (seed, split cut points, address/synth/stream/explain settings)
-scripts/       demo.py (one-command reproducible demo), fetch_data.py (download datasets + feeds)
+configs/       default.yaml (seed, data, split cut points, address/synth/stream/explain settings)
+scripts/       demo.py (one-command reproducible demo), fetch_data.py (download datasets + feeds),
+               build_data.py (Member 1 rebuild), run_synth.py (Member 2 generate + validate)
+docs/          DATA.md (Member 1), SYNTH.md (Member 2), report/section_III_data.md
 artifacts/     generated outputs (graph/, splits/, checkpoints/, synth/, results/, reports/) - gitignored
 tests/         conftest fixtures + per-package property tests (skipped until implemented)
 Dockerfile, docker-compose.yml, requirements.lock   reproducible-run scaffolding
@@ -101,6 +103,8 @@ the **exact files to implement**, the **config keys** you own, and the
 - **Produces (artifacts):** `artifacts/graph/`, `artifacts/splits/`, `artifacts/address_index.parquet`
 - **Config keys you own:** `seed`, `split.t_train_end`, `split.t_val_end`, `address.strict_address_format`
 - **Un-skip test:** `tests/properties/test_data_properties.py`
+- **Run:** `python scripts/fetch_data.py` then `python scripts/build_data.py` (no data yet? `python -m bfp.data.mock --out data/mock`). Full docs, artifact layout and data dictionary: [`docs/DATA.md`](docs/DATA.md)
+- **Split changed to 29/34** (train 1-29, val 30-34, test 35-49) so the test set equals Weber et al.'s and illicit F1 is comparable with 0.796
 - **External data:** [Elliptic (Kaggle)](https://www.kaggle.com/datasets/ellipticco/elliptic-data-set) - [Elliptic++ (GitHub)](https://github.com/git-disl/EllipticPlusPlus) - [Elliptic2 (arXiv:2404.19109)](https://arxiv.org/abs/2404.19109)
 
 ### Member 2 - `bfp.synth` (synthetic data; after Member 1)
@@ -113,6 +117,7 @@ the **exact files to implement**, the **config keys** you own, and the
 - **Produces (artifacts):** `artifacts/synth/` (augmented sets with provenance flags), a validation report (MMD/Wasserstein tables)
 - **Config keys you own:** `synth.mmd_max`, `synth.wasserstein_max`
 - **Un-skip test:** `tests/properties/test_synth_properties.py`
+- **Run:** `pip install -e .[synth]` then `python scripts/run_synth.py`; Members 3/4 load `artifacts/synth/<method>/graph` + `splits`. Docs: [`docs/SYNTH.md`](docs/SYNTH.md); report draft: [`docs/report/section_III_data.md`](docs/report/section_III_data.md)
 - **External libraries/sources:** [imbalanced-learn SMOTE](https://imbalanced-learn.org) - [SDV CTGAN/TVAE](https://docs.sdv.dev) - [GraphSMOTE (arXiv:2103.08826)](https://arxiv.org/abs/2103.08826) - [DiGress (arXiv:2209.14734)](https://arxiv.org/abs/2209.14734) - [AMLSim](https://github.com/IBM/AMLSim) - [IBM IT-AML / AMLworld (arXiv:2306.16424)](https://arxiv.org/abs/2306.16424)
 
 ### Member 3 - `bfp.detect` baseline + static (after Members 1, 2, 6)
@@ -186,16 +191,18 @@ test is passing. Note the date/author next to a completed section if useful.
 - [x] Skeleton scaffolding, configs, Docker, CI, tests layout
 
 **Member 1 - `bfp.data`**
-- [ ] `bfp/data/builder.py` - `GraphBuilderImpl.build`
-- [ ] `bfp/data/split.py` - `TemporalSplitterImpl.split`
-- [ ] `bfp/data/address.py` - `AddressCanonicalizerImpl` + `build_index`
-- [ ] `tests/properties/test_data_properties.py` un-skipped and passing
-- [ ] Dataset address check done (real vs anonymised; attribution data path chosen)
+- [x] `bfp/data/builder.py` - `GraphBuilderImpl.build` (Elliptic, Elliptic++ txs, Elliptic++ wallets, Elliptic2)
+- [x] `bfp/data/split.py` - `TemporalSplitterImpl.split` (+ `SubgraphSplitterImpl` for Elliptic2)
+- [x] `bfp/data/address.py` - `AddressCanonicalizerImpl` + `build_index` (+ `bfp/data/feeds.py` feed parsers)
+- [x] `tests/properties/test_data_properties.py` un-skipped and passing (30 tests)
+- [x] Dataset address check done - Elliptic/Elliptic2 ids anonymised; Elliptic++ wallets are real addresses -> attribution via wallets + wallet<->tx map (see `docs/DATA.md` §5)
+- [x] `scripts/build_data.py` one-command rebuild (+ `--verify` byte-identical check), `docs/DATA.md` README + data dictionary
 
 **Member 2 - `bfp.synth`**
-- [ ] `bfp/synth/generators.py` - 5 generators (SYNTHETIC-stamped)
-- [ ] `bfp/synth/validate.py` - `DistributionValidatorImpl`
-- [ ] `tests/properties/test_synth_properties.py` un-skipped and passing
+- [x] `bfp/synth/generators.py` - 5 generators (SYNTHETIC-stamped) (+ `digress.py`, `simulators.py`, `augment.py`)
+- [x] `bfp/synth/validate.py` - `DistributionValidatorImpl`
+- [x] `tests/properties/test_synth_properties.py` un-skipped and passing (20 tests)
+- [x] `scripts/run_synth.py` - augmented sets, MMD/W1 validation report, ablation probe; `docs/SYNTH.md`
 
 **Member 3 - `bfp.detect` (baseline, graphsage)**
 - [ ] `bfp/detect/baseline.py` - RF / IsolationForest
@@ -230,7 +237,7 @@ test is passing. Note the date/author next to a completed section if useful.
 
 **Integration (owner, after the above)**
 - [ ] `bfp/pipeline.py` - end-to-end `run_pipeline`
-- [ ] `scripts/fetch_data.py` - dataset + feed download
+- [x] `scripts/fetch_data.py` - dataset + feed download (Member 1; feeds automatic, Kaggle/gdown when installed, Elliptic2 manual; SHA-256 manifest)
 - [ ] `scripts/demo.py` - one-command reproducible demo
 - [ ] `requirements.lock` pinned; Docker + compose verified on a clean machine
 
