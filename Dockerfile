@@ -14,7 +14,8 @@ COPY requirements.lock ./
 # RUN pip install --no-cache-dir -r requirements.lock
 
 COPY . .
-RUN pip install --no-cache-dir -e .
+# [ui] pulls in streamlit for the `dashboard` compose service.
+RUN pip install --no-cache-dir -e .[ui]
 
 # Default: run the reproducible demo on CPU with a fixed seed.
 CMD ["python", "scripts/demo.py", "--seed", "42"]
