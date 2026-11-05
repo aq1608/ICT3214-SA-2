@@ -19,7 +19,9 @@ Supported ``BuildConfig.dataset`` values:
     appearance) and the address-to-address edge list. The only dataset whose
     node keys are real Bitcoin addresses.
 ``elliptic2``
-    Cluster-level graph with candidate laundering subgraphs; no timestamps.
+    The labelled candidate laundering subgraphs, at cluster level; no
+    timestamps. The 49.3M-node background graph is not loaded: only the features
+    of subgraph nodes are read from it.
 
 Raw directories are searched recursively, so Kaggle / Google-Drive archives can
 be unzipped as they come. See ``docs/DATA.md`` for the data dictionary.
@@ -109,6 +111,22 @@ def _read_csv(path: str, **kw) -> pd.DataFrame:
         raise
     except Exception as exc:  # noqa: BLE001 - any parse failure is a schema failure
         raise SchemaError(f"cannot parse {path}: {exc}") from exc
+
+
+def _read_csv_rows_with(path: str, column: str, wanted: np.ndarray) -> pd.DataFrame:
+    """Rows whose ``column`` is in ``wanted``, read in chunks for files too big for RAM."""
+    try:
+        kept = []
+        for chunk in pd.read_csv(path, chunksize=1_000_000):
+            _require_columns(chunk, [column], path)
+            kept.append(chunk[chunk[column].isin(wanted)])
+    except SchemaError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - any parse failure is a schema failure
+        raise SchemaError(f"cannot parse {path}: {exc}") from exc
+    if not kept:
+        raise SchemaError(f"{path} has no data rows")
+    return pd.concat(kept, ignore_index=True)
 
 
 def _require_columns(df: pd.DataFrame, columns, path: str) -> None:
@@ -340,7 +358,7 @@ class GraphBuilderImpl:
         if "addr_tx" in extra or "tx_addr" in extra:
             notes.append("Elliptic++ actor edge lists found next to the Elliptic files; "
                          "wallet->transaction map built (txIds are shared across releases).")
-        return base, X, names, [f_path, c_path, e_path], notes, extra
+        return base, X, names, [f_path, c_path, e_path, *extra.pop("sources")], notes, extra
 
     def _read_ellipticpp(self, root: str):
         f_path = _require(root, "txs_features.csv")
@@ -371,14 +389,22 @@ class GraphBuilderImpl:
 
         notes = ["The 165 Local_/Aggregate_ features are pre-standardised; the 17 de-anonymised "
                  "columns are signed-log1p + z-scored under normalize=auto."]
-        return base, X, names, [f_path, c_path, e_path], notes, extra
+        return base, X, names, [f_path, c_path, e_path, *extra.pop("sources")], notes, extra
 
     def _read_ellipticpp_wallets(self, root: str):
         f_path = _require(root, "wallets_features.csv")
         e_path = _require(root, "AddrAddr_edgelist.csv")
+        sources = [f_path, e_path]
 
         feats = _read_csv(f_path)
-        _require_columns(feats, ["address", "Time step", "class"], f_path)
+        _require_columns(feats, ["address", "Time step"], f_path)
+        if "class" not in feats.columns:  # published separately, in wallets_classes.csv
+            c_path = _require(root, "wallets_classes.csv")
+            sources.append(c_path)
+            classes = _read_csv(c_path, dtype=str)
+            _require_columns(classes, ["address", "class"], c_path)
+            feats["class"] = feats["address"].astype(str).map(
+                dict(zip(classes["address"], classes["class"])))
         names = [c for c in feats.columns if c not in ("address", "Time step", "class")]
         if not names:
             raise SchemaError(f"{f_path}: no wallet feature columns found")
@@ -401,21 +427,13 @@ class GraphBuilderImpl:
                  "Node keys are real Bitcoin addresses, so this is the dataset CTI feeds "
                  "align against directly."]
         extra = {"edges": edges[["input_address", "output_address"]].astype(str)}
-        return base, X, names, [f_path, e_path], notes, extra
+        return base, X, names, sources, notes, extra
 
     def _read_elliptic2(self, root: str):
         n_path = _require(root, "background_nodes.csv")
-        e_path = _require(root, "background_edges.csv")
+        e_path = _require(root, "edges.csv")
         cc_path = _require(root, "connected_components.csv")
         m_path = _require(root, "nodes.csv")
-
-        feats = _read_csv(n_path)
-        _require_columns(feats, ["clId"], n_path)
-        names = [c for c in feats.columns if c != "clId"]
-        if not names:
-            raise SchemaError(f"{n_path}: no cluster feature columns found")
-        raw_id = feats["clId"].to_numpy(dtype=np.int64)
-        X = feats[names].apply(pd.to_numeric, errors="coerce").to_numpy(dtype=np.float64)
 
         comps = _read_csv(cc_path)
         _require_columns(comps, ["ccId", "ccLabel"], cc_path)
@@ -423,17 +441,24 @@ class GraphBuilderImpl:
         _require_columns(member, ["clId", "ccId"], m_path)
         suspicious = comps["ccLabel"].astype(str).str.strip().str.lower().isin(
             {"suspicious", "1", "true", "illicit"})
-        cc_label = dict(zip(comps["ccId"].to_numpy(dtype=np.int64),
-                            suspicious.to_numpy().astype(np.int8)))
+        cc_label = dict(zip(comps["ccId"], suspicious.to_numpy().astype(np.int8)))
         member = member.assign(ccLabel=member["ccId"].map(cc_label))
         if member["ccLabel"].isna().any():
             raise SchemaError(f"{m_path}: ccId values absent from {os.path.basename(cc_path)}")
-        flagged = set(member.loc[member["ccLabel"] == 1, "clId"].to_numpy(dtype=np.int64).tolist())
+
+        # Only labelled-subgraph nodes become graph nodes, so every label below is
+        # a real one: the background clusters were never labelled either way.
+        feats = _read_csv_rows_with(n_path, "clId", member["clId"].unique())
+        names = [c for c in feats.columns if c != "clId"]
+        if not names:
+            raise SchemaError(f"{n_path}: no cluster feature columns found")
+        X = feats[names].apply(pd.to_numeric, errors="coerce").to_numpy(dtype=np.float64)
+        flagged = set(member.loc[member["ccLabel"] == 1, "clId"])
         base = pd.DataFrame({
-            "raw_id": raw_id,
+            "raw_id": feats["clId"].to_numpy(),
             # Elliptic2 publishes no timestamps
             "time_step": np.zeros(len(feats), dtype=np.int64),
-            "label": [1 if int(c) in flagged else 0 for c in raw_id],
+            "label": [1 if c in flagged else 0 for c in feats["clId"]],
         })
 
         edges = _read_csv(e_path)
@@ -441,8 +466,14 @@ class GraphBuilderImpl:
 
         notes = ["Elliptic2 has no timestamps: time_step is 0 for every node and the split is "
                  "by connected component, not by time.",
+                 "Graph = labelled subgraph nodes and edges only (nodes.csv, edges.csv); the "
+                 "background graph is not loaded, it only supplies these nodes' features.",
                  "A node is labelled illicit when it belongs to at least one suspicious subgraph."]
-        extra = {"edges": edges[["clId1", "clId2"]].astype(np.int64),
+        missing = member["clId"].nunique() - feats["clId"].nunique()
+        if missing:
+            notes.append(f"{missing} subgraph node(s) have no row in background_nodes.csv "
+                         "and were dropped.")
+        extra = {"edges": edges[["clId1", "clId2"]],
                  "membership": member[["clId", "ccId", "ccLabel"]]}
         return base, X, names, [n_path, e_path, cc_path, m_path], notes, extra
 
@@ -451,8 +482,8 @@ class GraphBuilderImpl:
 # shared post-processing
 # --------------------------------------------------------------------------- #
 def _read_actor_maps(root: str) -> dict:
-    """Optional Elliptic++ wallet<->transaction edge lists."""
-    extra = {}
+    """Optional Elliptic++ wallet<->transaction edge lists, and the files they came from."""
+    extra: dict = {"sources": []}
     addr_tx = _find(root, "AddrTx_edgelist.csv")
     tx_addr = _find(root, "TxAddr_edgelist.csv")
     if addr_tx:
@@ -462,6 +493,7 @@ def _read_actor_maps(root: str) -> dict:
         if a and t:
             extra["addr_tx"] = pd.DataFrame({"address": df[a].astype(str),
                                              "txId": pd.to_numeric(df[t], errors="coerce")})
+            extra["sources"].append(addr_tx)
     if tx_addr:
         df = _read_csv(tx_addr)
         cols = {c.lower(): c for c in df.columns}
@@ -469,6 +501,7 @@ def _read_actor_maps(root: str) -> dict:
         if a and t:
             extra["tx_addr"] = pd.DataFrame({"address": df[a].astype(str),
                                              "txId": pd.to_numeric(df[t], errors="coerce")})
+            extra["sources"].append(tx_addr)
     return extra
 
 
@@ -516,11 +549,11 @@ def _side_tables(extra: dict, raw_index: pd.Index) -> dict[str, pd.DataFrame]:
 
     membership = extra.get("membership")
     if membership is not None:
-        node_id = raw_index.get_indexer(membership["clId"].to_numpy(dtype=np.int64))
+        node_id = raw_index.get_indexer(membership["clId"])
         keep = node_id >= 0
         tables["subgraph_membership"] = pd.DataFrame({
             "node_id": node_id[keep].astype(np.int64),
-            "ccId": membership["ccId"].to_numpy(dtype=np.int64)[keep],
+            "ccId": membership["ccId"].to_numpy()[keep],
             "ccLabel": membership["ccLabel"].to_numpy(dtype=np.int8)[keep],
         }).sort_values(["ccId", "node_id"], kind="mergesort").reset_index(drop=True)
     return tables

@@ -138,9 +138,10 @@ def _write_ellipticpp(path: str, rng, tx_ids, time_step, classes, local, agg, ed
 def _write_wallets(path: str, rng, addresses) -> str:
     os.makedirs(path, exist_ok=True)
     n = len(addresses)
-    cols = {"address": addresses,
-            "Time step": rng.integers(1, _TIME_STEPS + 1, size=n),
-            "class": _labels(rng, n)}
+    cols = {"address": addresses, "Time step": rng.integers(1, _TIME_STEPS + 1, size=n)}
+    # The real release keeps classes in their own file, one row per address.
+    pd.DataFrame({"address": addresses, "class": _labels(rng, n)}).to_csv(
+        os.path.join(path, "wallets_classes.csv"), index=False)
     for name in WALLET_FEATURES:
         if name.startswith(("num_", "first_", "last_", "lifetime_", "total_txs")):
             cols[name] = rng.integers(0, 500000, size=n)
@@ -158,12 +159,15 @@ def _write_wallets(path: str, rng, addresses) -> str:
 
 
 def _write_elliptic2(path: str, rng, n_nodes: int = 900, n_suspicious: int = 20,
-                     n_licit: int = 40) -> str:
+                     n_licit: int = 40, n_background: int = 300) -> str:
+    """``n_nodes`` clusters inside subgraphs, plus ``n_background`` that are in none."""
     os.makedirs(path, exist_ok=True)
-    cl_ids = rng.choice(np.arange(500000, 500000 + 10 * n_nodes), size=n_nodes, replace=False)
-    feats = {"clId": cl_ids}
+    n_total = n_nodes + n_background
+    all_ids = rng.choice(np.arange(500000, 500000 + 10 * n_total), size=n_total, replace=False)
+    cl_ids = all_ids[:n_nodes]
+    feats = {"clId": all_ids}
     for i in range(1, 44):
-        feats[f"feat#{i}"] = np.abs(rng.lognormal(mean=0.0, sigma=1.5, size=n_nodes)).round(6)
+        feats[f"feat#{i}"] = np.abs(rng.lognormal(mean=0.0, sigma=1.5, size=n_total)).round(6)
     pd.DataFrame(feats).to_csv(os.path.join(path, "background_nodes.csv"), index=False)
 
     n_cc = n_suspicious + n_licit
@@ -201,7 +205,10 @@ def _write_elliptic2(path: str, rng, n_nodes: int = 900, n_suspicious: int = 20,
     pd.DataFrame({"clId1": np.concatenate(src), "clId2": np.concatenate(dst),
                   "ccId": np.concatenate(ecc)}).to_csv(
         os.path.join(path, "edges.csv"), index=False)
-    pd.DataFrame({"clId1": np.concatenate(src), "clId2": np.concatenate(dst)}) \
+    # the background graph also links subgraph nodes to clusters outside any subgraph
+    outside = rng.choice(all_ids[n_nodes:], size=n_nodes)
+    pd.DataFrame({"clId1": np.concatenate([*src, cl_ids]),
+                  "clId2": np.concatenate([*dst, outside])}) \
         .drop_duplicates().to_csv(os.path.join(path, "background_edges.csv"), index=False)
     return path
 
@@ -225,22 +232,27 @@ def _write_feeds(path: str, rng, addresses) -> str:
     ofac = pool[:6] + fresh[:4]
     tron = b58check(bytes([0x41]) + rng.integers(0, 256, size=20, dtype=np.uint8).tobytes())
 
-    entries = "\n".join(
-        f"""  <sdnEntry>
-    <uid>{36000 + i}</uid>
+    def sdn_entry(uid: int, program: str, currency: str, address: str) -> str:
+        return f"""  <sdnEntry>
+    <uid>{uid}</uid>
     <sdnType>Entity</sdnType>
-    <programList><program>CYBER2</program></programList>
-    <remarks>Digital Currency Address - XBT {a}; Secondary sanctions risk.</remarks>
-  </sdnEntry>""" for i, a in enumerate(ofac))
-    entries += f"""
-  <sdnEntry>
-    <uid>{36000 + len(ofac)}</uid>
-    <sdnType>Individual</sdnType>
-    <programList><program>DPRK3</program></programList>
-    <remarks>Digital Currency Address - XBT {tron}; (mock) address filed under the wrong chain.</remarks>
+    <programList><program>{program}</program></programList>
+    <idList>
+      <id>
+        <uid>{uid + 1000}</uid>
+        <idType>Digital Currency Address - {currency}</idType>
+        <idNumber>{address}</idNumber>
+      </id>
+    </idList>
   </sdnEntry>"""
+
+    entries = "\n".join(sdn_entry(36000 + i, "CYBER2", "XBT", a) for i, a in enumerate(ofac))
+    entries += "\n" + sdn_entry(36000 + len(ofac), "DPRK3", "XBT", tron)
+    entries += "\n" + sdn_entry(36001 + len(ofac), "CYBER2", "ETH",
+                                "0x72a5843cc08275C8171E582972Aa4fDa8C397B2A")
     with open(os.path.join(path, "sdn.xml"), "w", encoding="utf-8") as f:
-        f.write('<?xml version="1.0" encoding="UTF-8"?>\n<sdnList>\n'
+        f.write('<?xml version="1.0" standalone="yes"?>\n'
+                '<sdnList xmlns="https://tempuri.org/sdnList.xsd">\n'
                 f'  <publshInformation><Publish_Date>01/01/2026</Publish_Date>'
                 f'</publshInformation>\n{entries}\n</sdnList>\n')
 
@@ -259,11 +271,13 @@ def _write_feeds(path: str, rng, addresses) -> str:
     scam = pool[13:16] + fresh[9:]
     lines = ["# mock CryptoScamDB blacklist"]
     for i, a in enumerate(scam):
-        lines += [f"- name: mock-scam-{i}", "  category: Scamming",
-                  "  subcategory: Fake ICO", "  coin: BTC", "  addresses:", f"    - '{a}'"]
-    # CryptoScamDB really does list Ethereum addresses alongside Bitcoin ones
-    lines += ["- name: mock-scam-eth", "  category: Scamming", "  coin: ETH", "  addresses:",
-              "    - '0xD0cC2B24980CBCCA47EF755Da88B220a82291407'"]
+        lines += [f"- name: mock-scam-{i}", "  category: Scamming", "  subcategory: Fake ICO",
+                  "  addresses:", "    BTC:", f"    - {a}"]
+    # CryptoScamDB really does list Ethereum addresses alongside Bitcoin ones,
+    # and most of its entries have no addresses at all
+    lines += ["- name: mock-scam-eth", "  category: Scamming", "  addresses:", "    ETH:",
+              "    - '0xD0cC2B24980CBCCA47EF755Da88B220a82291407'",
+              "- name: mock-scam-no-address", "  category: Phishing"]
     with open(os.path.join(path, "cryptoscamdb_urls.yaml"), "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     return path

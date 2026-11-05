@@ -18,6 +18,9 @@ actor graph of 822,942 wallet addresses (14,266 illicit, 251,088 licit, 557,588 
 2,868,964 address-to-address edges and the address-to-transaction links. Elliptic2 [4]
 provides 121,810 labelled subgraphs (2,763 suspicious) of Bitcoin clusters inside a
 background graph of 49.3M nodes and 196.2M edges, and is our subgraph-level testbed.
+We build it from the labelled subgraphs only, using the background graph solely as the
+source of their node features, because its clusters are unlabelled and it does not fit
+in memory on our hardware.
 
 | Dataset | Nodes | Edges | Labelled illicit : licit | Illicit : all nodes | Role |
 |---|---|---|---|---|---|
@@ -27,7 +30,7 @@ background graph of 49.3M nodes and 196.2M edges, and is our subgraph-level test
 
 The class imbalance is therefore about 1:9 among labelled transactions and 1:45
 against all nodes, which is what Members 3–4 use to weight their losses (train split:
-⟨illicit⟩:⟨licit⟩, `pos_weight` = ⟨x⟩).
+2,871:23,510, `pos_weight` = 8.19).
 
 **Address check.** Elliptic and Elliptic2 identify nodes by anonymised integer ids,
 so they cannot be matched to threat intelligence directly. The Elliptic++ actor
@@ -41,10 +44,14 @@ the address-transaction edge lists, and those addresses are matched against the 
 A single script (`scripts/build_data.py`) rebuilds every artifact from the raw files.
 Nodes receive contiguous ids in sorted raw-id order; edges are directed (payment
 flow), deduplicated and stripped of self-loops; labels are mapped to illicit = 1,
-licit = 0, unknown = −1. Missing values (present only in the Elliptic++ augmented
+licit = 0, unknown = −1. The Elliptic transaction graph needed no cleaning (no
+duplicates, self-loops, missing values or dangling edges). The wallet graph lost 45,981
+self-loops and 47,346 duplicate edges, leaving 2,775,637 of its 2,868,964 edges.
+Missing values (present only in the Elliptic++ augmented
 features) are imputed with medians, and any normalisation (signed log1p + z-score for
 the heavy-tailed wallet features; Elliptic's features are pre-standardised) is fitted
-on the training window only. Each build records SHA-256 hashes of the raw inputs and
+on the training window only, except for Elliptic2, which has no time steps and is
+fitted on all its subgraph nodes. Each build records SHA-256 hashes of the raw inputs and
 outputs, and a `--verify` mode rebuilds twice and fails unless the results are
 byte-identical.
 
@@ -53,24 +60,29 @@ train 1–29, validation 30–34, test 35–49. The test window equals that of W
 et al. [1], so our illicit F1 is directly comparable to their best published 0.796.
 Only labelled nodes enter a split; unknown nodes stay in the graph for message
 passing. Elliptic edges never cross time steps, so the split cuts no edge
-(⟨0⟩ cross-split edges). Synthetic nodes may only appear in the training split. The
-resulting partitions contain ⟨train / val / test counts and illicit ratios from
-`data_report.md`⟩. Elliptic2 has no timestamps, so it uses a random 80/10/10
+(0 cross-split edges). Synthetic nodes may only appear in the training split. The
+resulting partitions contain 26,381 / 3,513 / 16,670 labelled transactions, with
+illicit-to-licit ratios of 1:8.2 / 1:4.9 / 1:14.4. Elliptic2 has no timestamps, so it uses a random 80/10/10
 subgraph-level split stratified by label, excluding nodes shared across splits.
 
 ## III-C. Threat-intelligence feeds and address alignment (with Member 5)
 
 We ingest three public feeds: OFAC SDN digital-currency addresses [16]
-(⟨n⟩ XBT entries), Ransomwhere ransomware payment addresses [17] (⟨n⟩) and
-CryptoScamDB scam addresses [18] (⟨n⟩ BTC). Addresses from datasets and feeds are
+(532 XBT entries), Ransomwhere ransomware payment addresses [17] (11,186) and
+CryptoScamDB scam addresses [18] (1,364 BTC entries, 1,090 unique and valid), as
+downloaded on 5 November 2026, keeping only Bitcoin entries because our
+graphs are Bitcoin-only. Addresses from datasets and feeds are
 mapped to one canonical key: Base58 is kept case-sensitive, bech32 is lower-cased,
 `bitcoin:` URIs and query strings are stripped, and feed entries are accepted only
 if their checksum validates (Base58Check double SHA-256 or BIP-173/350). This
 rejected malformed feed entries, for example a TRON address filed under XBT in the
 OFAC list and typos in CryptoScamDB. The resulting `address_index` is a bijection
 between canonical address and node id, annotated with the feeds that list each
-address; ⟨k⟩ feed addresses resolve to Elliptic++ wallet nodes, touching ⟨m⟩
-transactions (Table ⟨n⟩ in `data_report.md`).
+address. Overlap with the wallet graph is very small: of 12,807 valid addresses (counted per
+feed), 11 resolve to Elliptic++ wallet nodes (2 OFAC, 7 Ransomwhere, 2 CryptoScamDB), touching
+35 transactions. None of those wallets or transactions carries an illicit label (the
+wallets are 7 unknown and 4 licit; the transactions 18 unknown and 17 licit), so the
+feeds and the dataset labels do not corroborate each other here.
 
 ## III-D. Synthetic data generation (Member 2)
 

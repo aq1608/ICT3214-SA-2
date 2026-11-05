@@ -1,0 +1,80 @@
+{
+  "ellipticpp\\AddrAddr_edgelist.csv": {
+    "bytes": 200631481,
+    "fetched_utc": "2026-11-05T04:41:48+00:00",
+    "sha256": "ffba894458e262a691e5e4d006f5dc1d0e069fabfe828f443fd157bf7f8393f2",
+    "url": "https://drive.google.com/drive/folders/1MRPXz79Lu_JGLlJ21MDfML44dKN9R08l"
+  },
+  "ellipticpp\\AddrTx_edgelist.csv": {
+    "bytes": 21248388,
+    "fetched_utc": "2026-11-05T04:41:48+00:00",
+    "sha256": "f5f903f752387f66a1bccaeff54e293b2e8470fcddf5eb56b88aa06fd23a8f3b",
+    "url": "https://drive.google.com/drive/folders/1MRPXz79Lu_JGLlJ21MDfML44dKN9R08l"
+  },
+  "ellipticpp\\TxAddr_edgelist.csv": {
+    "bytes": 36702878,
+    "fetched_utc": "2026-11-05T04:41:48+00:00",
+    "sha256": "9f5afbdde7bc3d91fb7a4655be55799d6504cd0063ae55a0753a5a41189932b8",
+    "url": "https://drive.google.com/drive/folders/1MRPXz79Lu_JGLlJ21MDfML44dKN9R08l"
+  },
+  "ellipticpp\\txs_classes.csv": {
+    "bytes": 2361914,
+    "fetched_utc": "2026-11-05T04:41:48+00:00",
+    "sha256": "013a11742969071a906878ded0319571df0657f9b7133e5c6cdb36217bf0d240",
+    "url": "https://drive.google.com/drive/folders/1MRPXz79Lu_JGLlJ21MDfML44dKN9R08l"
+  },
+  "ellipticpp\\txs_edgelist.csv": {
+    "bytes": 4470584,
+    "fetched_utc": "2026-11-05T04:41:48+00:00",
+    "sha256": "a35053ba68a98e4382cae2ba65b9d9e36b23b6439e02dff084971b1b72a5156e",
+    "url": "https://drive.google.com/drive/folders/1MRPXz79Lu_JGLlJ21MDfML44dKN9R08l"
+  },
+  "ellipticpp\\txs_features.csv": {
+    "bytes": 694789588,
+    "fetched_utc": "2026-11-05T04:41:49+00:00",
+    "sha256": "2db326ec8ddb68f1d810c1834e1ff62e0a8300378f0984a1e3b2ca82a439821b",
+    "url": "https://drive.google.com/drive/folders/1MRPXz79Lu_JGLlJ21MDfML44dKN9R08l"
+  },
+  "ellipticpp\\wallets_classes.csv": {
+    "bytes": 30421134,
+    "fetched_utc": "2026-11-05T04:41:49+00:00",
+    "sha256": "4e5132c99f941666bf1fefd4100a1428d339c9252ec6987909e1adf8eac902f9",
+    "url": "https://drive.google.com/drive/folders/1MRPXz79Lu_JGLlJ21MDfML44dKN9R08l"
+  },
+  "ellipticpp\\wallets_features.csv": {
+    "bytes": 606463522,
+    "fetched_utc": "2026-11-05T04:41:49+00:00",
+    "sha256": "317daca2810c355ddfdb8c0dab34cf11d1aa90567fe975090c7e5a901386eb77",
+    "url": "https://drive.google.com/drive/folders/1MRPXz79Lu_JGLlJ21MDfML44dKN9R08l"
+  },
+  "ellipticpp\\wallets_features_classes_combined.csv": {
+    "bytes": 609000048,
+    "fetched_utc": "2026-11-05T04:41:50+00:00",
+    "sha256": "99bf27f7b76d6578ad59e0a61ec225ecd656fef6ae6958f29435ab286be2cc7d",
+    "url": "https://drive.google.com/drive/folders/1MRPXz79Lu_JGLlJ21MDfML44dKN9R08l"
+  },
+  "feeds\\cryptoscamdb_urls.yaml": {
+    "bytes": 2160497,
+    "fetched_utc": "2026-11-05T04:39:46+00:00",
+    "sha256": "7a11bbdb6499ce3081b9701cb81a44e5ae48c0074c5f4ff1907adf1d506ee456",
+    "url": "https://raw.githubusercontent.com/CryptoScamDB/blacklist/master/data/urls.yaml"
+  },
+  "feeds\\ofac_sanctioned_addresses_XBT.txt": {
+    "bytes": 19982,
+    "fetched_utc": "2026-11-05T04:39:44+00:00",
+    "sha256": "a72d4f30fb2c30294c0040bd2a338efc3a5ed4c3679ab30057a90c6a8a48abc6",
+    "url": "https://raw.githubusercontent.com/0xB10C/ofac-sanctioned-digital-currency-addresses/lists/sanctioned_addresses_XBT.txt"
+  },
+  "feeds\\ransomwhere_export.json": {
+    "bytes": 5575290,
+    "fetched_utc": "2026-11-05T04:39:45+00:00",
+    "sha256": "182ef70144fde9bf49dd71e964b80551783d30dcffdf5aad4061694dee8a4cbf",
+    "url": "https://api.ransomwhe.re/export"
+  },
+  "feeds\\sdn.xml": {
+    "bytes": 29468632,
+    "fetched_utc": "2026-11-05T04:39:43+00:00",
+    "sha256": "680918f606621a6e78fef3ba014a1c8c01e4b96df265d162de5792b1d26ed228",
+    "url": "https://www.treasury.gov/ofac/downloads/sdn.xml"
+  }
+}

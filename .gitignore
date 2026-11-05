@@ -15,7 +15,8 @@ venv/
 htmlcov/
 
 # Data & generated artifacts (never commit raw data or large outputs)
-data/raw/
+data/raw/*
+!data/raw/MANIFEST.json
 artifacts/*
 !artifacts/.gitkeep
 
@@ -30,3 +31,10 @@ artifacts/*
 
 # Mock data (python -m bfp.data.mock)
 data/mock/
+
+# Local files that should never be uploaded
+*.zip
+kaggle.json
+Thumbs.db
+desktop.ini
+

@@ -65,7 +65,9 @@ def run(cfg: dict, raw: str, dataset: str, out: str, feeds_dir: str | None) -> d
             seed), res.side_tables["subgraph_membership"])
         for k, v in splitter.subgraph_split.items():
             os.makedirs(split_dir, exist_ok=True)
-            np.save(os.path.join(split_dir, f"{k}_subgraphs.npy"), v)
+            # ccIds may be strings; plain text arrays load without pickle
+            np.save(os.path.join(split_dir, f"{k}_subgraphs.npy"),
+                    v.astype(str) if v.dtype == object else v)
     else:
         splitter = TemporalSplitterImpl()
         split = splitter.split(graph, SplitRule(int(sp["t_train_end"]), int(sp["t_val_end"]), seed))

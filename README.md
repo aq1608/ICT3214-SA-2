@@ -194,7 +194,7 @@ test is passing. Note the date/author next to a completed section if useful.
 - [x] `bfp/data/builder.py` - `GraphBuilderImpl.build` (Elliptic, Elliptic++ txs, Elliptic++ wallets, Elliptic2)
 - [x] `bfp/data/split.py` - `TemporalSplitterImpl.split` (+ `SubgraphSplitterImpl` for Elliptic2)
 - [x] `bfp/data/address.py` - `AddressCanonicalizerImpl` + `build_index` (+ `bfp/data/feeds.py` feed parsers)
-- [x] `tests/properties/test_data_properties.py` un-skipped and passing (30 tests)
+- [x] `tests/properties/test_data_properties.py` un-skipped and passing (37 tests; `to_pyg` needs `torch` + `torch-geometric`)
 - [x] Dataset address check done - Elliptic/Elliptic2 ids anonymised; Elliptic++ wallets are real addresses -> attribution via wallets + wallet<->tx map (see `docs/DATA.md` §5)
 - [x] `scripts/build_data.py` one-command rebuild (+ `--verify` byte-identical check), `docs/DATA.md` README + data dictionary
 

@@ -24,7 +24,7 @@ from bfp.contracts import (
     validate_graph,
 )
 from bfp.data import AddressCanonicalizerImpl, BuildConfig, GraphBuilderImpl, SplitRule, \
-    TemporalSplitterImpl
+    SubgraphSplitRule, SubgraphSplitterImpl, TemporalSplitterImpl
 from bfp.data import io as dio
 from bfp.data.address import AddressCollisionError, InvalidAddressError, \
     is_valid_bitcoin_address, load_address_index
@@ -299,6 +299,111 @@ def test_wallet_tx_map_and_feeds(mock_raw, tmp_path):
     w = bt.last_build.side_tables["wallet_tx_map"]
     assert set(w.columns) == {"address", "node_id", "direction"}
     assert w["node_id"].between(0, bt.last_build.graph.num_nodes - 1).all()
+
+
+def _xbt_file_rows(path):
+    return [line.strip() for line in open(path, encoding="utf-8") if line.strip()]
+
+
+def test_feeds_read_the_real_file_layouts(mock_raw):
+    from bfp.data.feeds import load_feeds
+
+    feeds, meta = load_feeds(mock_raw["feeds"])
+    ofac_file = _xbt_file_rows(os.path.join(mock_raw["feeds"], "ofac_sanctioned_addresses_XBT.txt"))
+    # CryptoScamDB: `addresses` maps coin -> addresses, so coin names must not leak in
+    assert feeds["cryptoscamdb"] and all(is_valid_bitcoin_address(a) for a in feeds["cryptoscamdb"])
+    # sdn.xml: read from <id> fields; its XBT rows repeat the text file except the bad row
+    assert sum(meta["source_file"] == "sdn.xml") == 2
+    assert len(feeds["ofac"]) == len(ofac_file) + 1
+    assert len(set(feeds["ofac"])) == len(feeds["ofac"])
+    # other chains stay in the context table but are never matched
+    eth = meta[meta["currency"] == "ETH"]
+    assert set(eth["feed"]) == {"ofac", "cryptoscamdb"}
+    assert not {a for v in feeds.values() for a in v} & set(eth["address"])
+
+
+def test_wallet_labels_come_from_the_classes_file(mock_raw):
+    raw = mock_raw["elliptic++wallets"]
+    assert "class" not in pd.read_csv(os.path.join(raw, "wallets_features.csv"), nrows=1).columns
+    b = GraphBuilderImpl()
+    g = b.build(raw, BuildConfig(dataset="elliptic++wallets"))
+    classes = pd.read_csv(os.path.join(raw, "wallets_classes.csv"), dtype=str)
+    want = classes.set_index("address")["class"].map({"1": 1, "2": 0, "unknown": -1})
+    assert (want.loc[b.last_build.node_keys].to_numpy() == g.labels).all()
+
+
+def test_wallet_classes_inside_the_features_file_also_work(mock_raw, tmp_path):
+    raw = mock_raw["elliptic++wallets"]
+    merged = pd.read_csv(os.path.join(raw, "wallets_features.csv")).merge(
+        pd.read_csv(os.path.join(raw, "wallets_classes.csv"), dtype=str), on="address")
+    merged.to_csv(tmp_path / "wallets_features.csv", index=False)
+    shutil.copy(os.path.join(raw, "AddrAddr_edgelist.csv"), tmp_path)
+    combined = GraphBuilderImpl().build(str(tmp_path), BuildConfig(dataset="elliptic++wallets"))
+    separate = GraphBuilderImpl().build(raw, BuildConfig(dataset="elliptic++wallets"))
+    assert dio.graph_fingerprint(combined) == dio.graph_fingerprint(separate)
+
+
+def test_actor_edge_lists_are_hashed_as_sources(mock_raw, tmp_path):
+    src = tmp_path / "raw"
+    shutil.copytree(mock_raw["elliptic"], src)
+    for name in ("AddrTx_edgelist.csv", "TxAddr_edgelist.csv"):
+        shutil.copy(os.path.join(mock_raw["elliptic++"], name), src)
+    b = GraphBuilderImpl()
+    b.build(str(src), BuildConfig(dataset="elliptic"))
+    assert {"AddrTx_edgelist.csv", "TxAddr_edgelist.csv"} <= set(b.last_build.meta["source_files"])
+
+
+def test_elliptic2_holds_labelled_subgraph_nodes_only(mock_raw):
+    raw = mock_raw["elliptic2"]
+    b = GraphBuilderImpl()
+    g = b.build(raw, BuildConfig(dataset="elliptic2"))
+    members = pd.read_csv(os.path.join(raw, "nodes.csv"))
+    background = pd.read_csv(os.path.join(raw, "background_nodes.csv"), usecols=["clId"])
+    assert len(background) > g.num_nodes == members["clId"].nunique()
+    assert {int(k) for k in b.last_build.node_keys} == set(members["clId"])
+    # a licit label has to come from a licit subgraph, so no node is unknown
+    assert set(np.unique(g.labels)) == {0, 1}
+    table = b.last_build.side_tables["subgraph_membership"]
+    assert (table.groupby("node_id")["ccLabel"].max().sort_index().to_numpy() == g.labels).all()
+
+
+def test_elliptic2_split_keeps_subgraphs_apart(mock_raw):
+    b = GraphBuilderImpl()
+    g = b.build(mock_raw["elliptic2"], BuildConfig(dataset="elliptic2"))
+    membership = b.last_build.side_tables["subgraph_membership"]
+    sp = SubgraphSplitterImpl()
+    s = sp.split(g, SubgraphSplitRule(0.8, 0.1, 42), membership)
+    train, val, test = set(s.train_nodes), set(s.val_nodes), set(s.test_nodes)
+    assert train and val and test and not (train & val or train & test or val & test)
+    # both classes appear in every partition, and shared nodes are reported
+    for part in (train, val, test):
+        assert set(g.labels[list(part)]) == {0, 1}
+    groups = [set(sp.subgraph_split[k].tolist()) for k in ("train", "val", "test")]
+    assert not (groups[0] & groups[1] or groups[0] & groups[2] or groups[1] & groups[2])
+    excluded = sp.last_report["nodes_excluded_shared_across_splits"]
+    assert len(train | val | test) + excluded == g.num_nodes
+    # reproducible from the seed
+    again = SubgraphSplitterImpl().split(g, SubgraphSplitRule(0.8, 0.1, 42), membership)
+    assert (again.train_nodes == s.train_nodes).all()
+
+
+def test_elliptic2_accepts_text_ids(mock_raw, tmp_path):
+    """The published files do not say whether clId / ccId are numbers or hashes."""
+    raw = mock_raw["elliptic2"]
+    tag = lambda s: "c" + s.astype(str)  # noqa: E731
+    for name, cols in (("background_nodes.csv", ["clId"]), ("nodes.csv", ["clId", "ccId"]),
+                       ("connected_components.csv", ["ccId"]), ("edges.csv", ["clId1", "clId2", "ccId"])):
+        df = pd.read_csv(os.path.join(raw, name))
+        df[cols] = df[cols].apply(tag)
+        df.to_csv(tmp_path / name, index=False)
+    b = GraphBuilderImpl()
+    g = b.build(str(tmp_path), BuildConfig(dataset="elliptic2"))
+    numeric = GraphBuilderImpl().build(raw, BuildConfig(dataset="elliptic2"))
+    assert g.num_nodes == numeric.num_nodes and g.num_edges == numeric.num_edges
+    assert g.labels.sum() == numeric.labels.sum()
+    s = SubgraphSplitterImpl().split(g, SubgraphSplitRule(0.8, 0.1, 42),
+                                     b.last_build.side_tables["subgraph_membership"])
+    assert s.train_nodes.size and s.val_nodes.size and s.test_nodes.size
 
 
 def test_networkx_converter(tiny_graph):
