@@ -1,13 +1,17 @@
-"""Members 3 & 4 - Detection models.
+"""Detection models.
 
 Four detectors of increasing structural awareness, all behind one interface,
 plus the model comparison that selects the winning detector.
-  Member 3: RandomForest/IsolationForest baseline, GraphSAGE
-  Member 4: Temporal GNN (TGN/TGAT), Subgraph-Contrastive, comparison
 """
 from .baseline import IsolationForestDetector, RandomForestDetector
 from .compare import compare_models
 from .graphsage import GraphSageDetector
+from .results import (
+    PUBLISHED_BENCHMARKS,
+    load_all_results,
+    load_result,
+    save_result,
+)
 from .subgraph_contrastive import SubgraphContrastiveDetector
 from .temporal import TemporalGnnDetector
 
@@ -18,4 +22,8 @@ __all__ = [
     "TemporalGnnDetector",
     "SubgraphContrastiveDetector",
     "compare_models",
+    "save_result",
+    "load_result",
+    "load_all_results",
+    "PUBLISHED_BENCHMARKS",
 ]
