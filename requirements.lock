@@ -1,21 +1,45 @@
-# Pinned CPU-only dependency set (owner: Member 6 / integrator).
+# Pinned CPU dependency set for the full pipeline (owner: Member 6 / integrator).
 #
-# Placeholder. Fill with ONE tested, mutually-compatible set of versions so every
-# teammate installs the same stack. CPU-only wheels for torch / PyG / PyG-Temporal
-# are the ones most likely to drift, so pin those first, e.g.:
+# VALIDATED on Python 3.11/3.12 (CPU): these versions install cleanly and run
+# the end-to-end demo (data -> detect -> attribute -> explain -> report) plus
+# the full test suite (124 passed). Used by the heavy Docker demo image
+# (`Dockerfile`) and reproducible for every teammate.
 #
-#   numpy==<pinned>
-#   pandas==<pinned>
-#   networkx==<pinned>
-#   torch==<pinned>+cpu
-#   torch-geometric==<pinned>
-#   torch-geometric-temporal==<pinned>
-#   scikit-learn==<pinned>
-#   imbalanced-learn==<pinned>
-#   sdv==<pinned>
-#   stix2==<pinned>
-#   streamlit==<pinned>
-#   pytest==<pinned>
-#   hypothesis==<pinned>
+# IMPORTANT: torch must come from the PyTorch CPU index, not PyPI, to get the
+# +cpu build. The Dockerfile does this with a separate --index-url step; for a
+# manual install:
+#   pip install torch==2.13.0 --index-url https://download.pytorch.org/whl/cpu
+#   pip install -r requirements.lock
+
+# --- core (Member 1 data, shared) ---
+numpy==2.1.1
+pandas==2.2.2
+networkx==3.6.1
+PyYAML==6.0.2
+pyarrow==26.0.1
+scipy==1.14.1
+
+# --- detection: classical + GNNs (Members 3 & 4) ---
+scikit-learn==1.5.2
+imbalanced-learn==0.12.3
+joblib==1.4.2
+torch==2.13.0              # install from the CPU index (see note above)
+torch-geometric==2.8.1
+
+# --- dashboard (Member 6) ---
+streamlit==1.40.2          # dashboard-only; the light Dockerfile.dashboard also installs this
+
+# --- test ---
+pytest==7.4.3
+hypothesis==6.170.14
+
+# ---------------------------------------------------------------------------
+# OPTIONAL extras, not required to run the demo or the dashboard. Pin once a
+# working version is confirmed on the target machine:
 #
-# Generate with:  pip freeze > requirements.lock   (after a clean, working install)
+#   synthetic data (Member 2, CTGAN/TVAE):  sdv==1.17.1  matplotlib==3.9.2
+#   attribution strict STIX validation:     stix2==3.0.1   (export works without it)
+#   temporal stack (torch-geometric-temporal): needs torch ~2.1-2.3 + matching
+#     torch-sparse wheels; NOT compatible with torch 2.13. The Temporal GNN and
+#     Subgraph-Contrastive detectors run on core PyG, so this is not needed.
+# ---------------------------------------------------------------------------

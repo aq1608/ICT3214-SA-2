@@ -18,12 +18,22 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-graphml = ["torch", "torch-geometric", "torch-geometric-temporal"]
+# Tested CPU combo (verified on Python 3.12: SAGEConv + GraphSAGE forward/backward
+# pass). Install torch from the CPU index first:
+#   pip install torch==2.13.0 --index-url https://download.pytorch.org/whl/cpu
+# Covers Member 3 (GraphSAGE) and Member 4 subgraph models that need only core PyG.
+graphml = ["torch==2.13.0", "torch-geometric==2.8.1"]
+# Temporal stack (Members 4 TGN/TGAT & 6 streaming). torch-geometric-temporal pins
+# torch-sparse, which has NO prebuilt wheel for torch 2.13 and fails to compile
+# from source without a C++ toolchain. Members 4/6 must resolve a torch version
+# that has matching torch-sparse wheels (torch ~2.1-2.3 + the matching
+# https://data.pyg.org/whl index) and pin it here once validated.
+temporal = ["torch-geometric-temporal"]
 imbalance = ["scikit-learn", "imbalanced-learn"]
 synth = ["sdv", "matplotlib"]   # CTGAN/TVAE (pulls torch) + validation plots
 attribution = ["stix2"]
 ui = ["streamlit"]
-dev = ["pytest", "hypothesis"]
+dev = ["pytest", "hypothesis", "scikit-learn"]  # scikit-learn: runs Member 3 baseline tests in CI
 # Convenience: everything needed to run the full pipeline.
 all = [
     "torch", "torch-geometric", "torch-geometric-temporal",

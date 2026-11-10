@@ -1,17 +1,30 @@
-# Reproducible demo + dashboard (owner: Member 6 / integrator).
+# One command runs the whole thing:
+#
+#   docker compose up --build
+#
+# `demo` builds the image, runs the pipeline once (writes artifacts/reports/),
+# then exits; `dashboard` waits for the demo to finish and serves the results on
+# http://localhost:8501. Both use the same image (built once by `demo`).
 services:
   demo:
-    build: .
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ict3214-sa-2:latest        # built here, reused by `dashboard`
     command: python scripts/demo.py --seed 42
     volumes:
-      - ./artifacts:/app/artifacts
+      - ./artifacts:/app/artifacts     # demo writes reports back to the host
 
   dashboard:
-    build: .
-    command: streamlit run bfp/dashboard/app.py --server.port 8501 --server.address 0.0.0.0
+    image: ict3214-sa-2:latest        # reuse the image `demo` built (no rebuild)
+    command: >
+      streamlit run bfp/dashboard/app.py
+      --server.port=8501 --server.address=0.0.0.0
+      --server.headless=true --browser.gatherUsageStats=false
     ports:
       - "8501:8501"
     volumes:
-      - ./artifacts:/app/artifacts
+      - ./artifacts:/app/artifacts:ro  # read what the demo produced
     depends_on:
-      - demo
+      demo:
+        condition: service_completed_successfully

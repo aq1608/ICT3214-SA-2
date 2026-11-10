@@ -173,7 +173,7 @@ def test_mmd_w1_metric_properties(a, b):
     assert v.mmd(a, a) == pytest.approx(0, abs=1e-6)
     assert v.wasserstein1(a, a) == pytest.approx(0, abs=1e-9)
     assert v.mmd(a, b) >= 0 and v.wasserstein1(a, b) >= 0
-    assert v.mmd(a, b) == pytest.approx(v.mmd(b, a), abs=1e-9)
+    assert v.mmd(a, b) == pytest.approx(v.mmd(b, a), abs=1e-6)  # MMD is symmetric; 1e-6 absorbs float summation-order noise on near-zero values
     assert v.wasserstein1(a, b) == pytest.approx(v.wasserstein1(b, a), abs=1e-9)
 
 

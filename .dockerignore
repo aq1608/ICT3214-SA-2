@@ -1,0 +1,18 @@
+# Keep the build context small. Both Dockerfiles use explicit COPY of bfp/,
+# scripts/, configs/, pyproject.toml and README.md, so only those enter the
+# image regardless; these entries just speed up the context upload.
+.git
+.venv
+venv
+__pycache__
+*.pyc
+.pytest_cache
+.hypothesis
+*.egg-info
+artifacts
+data
+tests
+docs
+.github
+*.md
+!README.md
