@@ -1,4 +1,4 @@
-"""Streamlit dashboard shell + page router (Member 6).
+"""Streamlit dashboard shell + page router.
 
 Multi-page app surfacing the pipeline on PRECOMPUTED artifacts only - the
 dashboard never trains or scores live. Run with:
@@ -11,8 +11,8 @@ from __future__ import annotations
 
 from . import pages
 
-# Page registry: label -> render function. Member 6 wires these to Streamlit
-# navigation (e.g. st.sidebar.radio over PAGES.keys()).
+# Page registry: label -> render function. main() builds a sidebar selector
+# over PAGES.keys() and dispatches to the chosen render function.
 PAGES = {
     "Overview": pages.overview,
     "Model comparison": pages.model_comparison,
@@ -25,12 +25,14 @@ PAGES = {
 
 
 def main() -> None:
-    """Render the dashboard shell and route to the selected page.
+    """Render the dashboard shell and route to the selected page."""
+    import streamlit as st
 
-    Member 6: load precomputed artifacts once, render a sidebar selector over
-    PAGES, and dispatch to the chosen render function.
-    """
-    raise NotImplementedError("bfp.dashboard.app.main - Member 6")
+    st.set_page_config(page_title="Blockchain Forensics Pipeline", layout="wide")
+    st.sidebar.title("Blockchain Forensics")
+    st.sidebar.caption("Detect -> Attribute -> Explain")
+    choice = st.sidebar.radio("Page", list(PAGES.keys()))
+    PAGES[choice]()
 
 
 if __name__ == "__main__":
