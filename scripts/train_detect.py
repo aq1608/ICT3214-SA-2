@@ -33,8 +33,10 @@ FACTORIES = {
     "random_forest": lambda: RandomForestDetector(),
     "isolation_forest": lambda: IsolationForestDetector(),
     "graphsage": lambda: GraphSageDetector(epochs=60),
-    "temporal_gnn": lambda: TemporalGnnDetector(epochs=60),
-    "subgraph_contrastive": lambda: SubgraphContrastiveDetector(epochs=60),
+    # Member 4 GNNs are strict-inductive and early-stop on validation AUPRC,
+    # so `epochs` is an upper bound rather than a fixed budget.
+    "temporal_gnn": lambda: TemporalGnnDetector(epochs=300, patience=30),
+    "subgraph_contrastive": lambda: SubgraphContrastiveDetector(epochs=300, patience=30),
 }
 
 

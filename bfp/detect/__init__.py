@@ -14,6 +14,7 @@ from .results import (
 )
 from .subgraph_contrastive import SubgraphContrastiveDetector
 from .temporal import TemporalGnnDetector
+from .wallet import WalletGraphSageDetector
 
 __all__ = [
     "RandomForestDetector",
@@ -21,6 +22,7 @@ __all__ = [
     "GraphSageDetector",
     "TemporalGnnDetector",
     "SubgraphContrastiveDetector",
+    "WalletGraphSageDetector",
     "compare_models",
     "save_result",
     "load_result",

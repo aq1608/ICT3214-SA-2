@@ -1,29 +1,47 @@
-"""Subgraph-Contrastive detector - SOTA target.
+"""Contrastive GNN detector - SOTA target (Member 4).
 
-Learns illicit *subgraph topology* and is expected to be the strongest model
-(the "outperform SOTA" bonus target). The approach: a GraphSAGE encoder is
-trained with a combined objective - supervised class-weighted cross-entropy on
-the labelled nodes PLUS a node-level contrastive term that pulls each node's
-embedding toward an augmented view of itself (feature masking) and apart from
-other nodes (an SGC/GraphCL-style self-supervised signal). The contrastive term
-makes embeddings robust to the feature obfuscation launderers use, which is the
-documented motivation for subgraph-contrastive learning on Elliptic2.
+A GraphSAGE encoder trained with a combined objective: supervised
+class-weighted cross-entropy on the labelled nodes PLUS a GraphCL-style
+contrastive term (NT-Xent) that pulls each node's embedding toward an augmented
+view of itself (random feature masking) and away from other nodes. The
+contrastive term makes embeddings robust to the feature obfuscation launderers
+use, which is the motivation for subgraph-contrastive learning on Bitcoin
+(Ouyang et al. 2024, Bit-CHetG).
 
-Core PyG only (no `torch-sparse` / `torch-geometric-temporal`), so it installs
-on the project's torch 2.13. Same `DetectorInference` contract as every other
-detector. Elliptic2 subgraph training can be layered on later via the
-`SubgraphSplitterImpl` membership table once that dataset lands.
+Honest scope: the contrast is between *node* embeddings, and each embedding
+summarises the node's 2-hop neighbourhood (its computation subgraph). It is not
+yet the full subgraph-level Bit-CHetG model (whose code is no longer public).
+
+Trained strict-inductively (see `_inductive.py`); core PyG only, so it installs
+on the project's torch 2.13.
 """
 from __future__ import annotations
 
-import numpy as np
-
-from bfp.contracts import GraphArtifacts, SplitAssignment
-
-from .base import BaseDetector
+from ._inductive import InductiveGnnDetector
 
 
-class SubgraphContrastiveDetector(BaseDetector):
+def _contrastive_net(in_dim: int, hidden_dim: int, num_layers: int, dropout: float):
+    import torch.nn as nn
+    from torch_geometric.nn import GraphSAGE
+
+    class _ContrastiveNet(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.encoder = GraphSAGE(in_dim, hidden_dim, num_layers,
+                                     out_channels=hidden_dim, dropout=dropout)
+            self.head = nn.Linear(hidden_dim, 2)
+            self.proj = nn.Linear(hidden_dim, hidden_dim)
+
+        def embed(self, x, edge_index):
+            return self.encoder(x, edge_index)
+
+        def forward(self, x, edge_index):
+            return self.head(self.embed(x, edge_index))
+
+    return _ContrastiveNet()
+
+
+class SubgraphContrastiveDetector(InductiveGnnDetector):
     """Contrastive GraphSAGE encoder + classifier head. Member 4."""
 
     model_id = "subgraph_contrastive"
@@ -31,116 +49,46 @@ class SubgraphContrastiveDetector(BaseDetector):
     def __init__(
         self,
         threshold: float = 0.5,
-        hidden_dim: int = 128,
-        num_layers: int = 2,
-        epochs: int = 120,
-        lr: float = 0.01,
-        weight_decay: float = 5e-4,
-        dropout: float = 0.5,
         contrastive_weight: float = 0.5,
         mask_rate: float = 0.2,
         temperature: float = 0.5,
-        seed: int = 42,
+        contrast_sample: int = 1024,
+        lr: float = 0.01,
+        **kwargs,
     ) -> None:
-        super().__init__(threshold=threshold)
-        self.hidden_dim = hidden_dim
-        self.num_layers = num_layers
-        self.epochs = epochs
-        self.lr = lr
-        self.weight_decay = weight_decay
-        self.dropout = dropout
+        super().__init__(threshold=threshold, lr=lr, **kwargs)
         self.contrastive_weight = contrastive_weight
         self.mask_rate = mask_rate
         self.temperature = temperature
-        self.seed = seed
-        self._cached_scores: np.ndarray | None = None
-        self._in_dim: int | None = None
+        self.contrast_sample = contrast_sample
 
-    def fit(
-        self,
-        train: GraphArtifacts,
-        split: SplitAssignment,
-        class_weights: np.ndarray | None = None,
-    ) -> None:
+    def _build_module(self, in_dim: int):
+        return _contrastive_net(in_dim, self.hidden_dim, self.num_layers, self.dropout)
+
+    def _extra_loss(self, module, x, edge_index):
+        """NT-Xent between the clean view and a feature-masked view."""
         import torch
-        import torch.nn as nn
         import torch.nn.functional as F
-        from torch_geometric.nn import GraphSAGE
 
-        np.random.seed(self.seed)
-        torch.manual_seed(self.seed)
+        if self.contrastive_weight <= 0:
+            return None
+        h1 = module.proj(module.embed(x, edge_index))
+        keep = (torch.rand_like(x) > self.mask_rate).float()
+        h2 = module.proj(module.embed(x * keep, edge_index))
+        # Sample a subset of nodes so the similarity matrix stays small.
+        idx = torch.randperm(h1.shape[0])[: min(self.contrast_sample, h1.shape[0])]
+        a = F.normalize(h1[idx], dim=1)
+        b = F.normalize(h2[idx], dim=1)
+        logits = a @ b.t() / self.temperature
+        target = torch.arange(a.shape[0])
+        nt_xent = 0.5 * (F.cross_entropy(logits, target) + F.cross_entropy(logits.t(), target))
+        return self.contrastive_weight * nt_xent
 
-        feats = np.asarray(train.node_features, dtype=np.float32)
-        labels = np.asarray(train.labels)
-        edge_index = np.asarray(train.edge_index, dtype=np.int64)
-
-        self._features = feats.copy()
-        self._num_nodes = int(train.num_nodes)
-        self._in_dim = int(feats.shape[1])
-
-        x = torch.from_numpy(feats)
-        ei = torch.from_numpy(edge_index)
-        y = torch.from_numpy(labels.astype(np.int64))
-        train_ids = np.asarray(split.train_nodes, dtype=np.int64)
-        known = train_ids[labels[train_ids] != -1]
-        mask = torch.from_numpy(known.astype(np.int64))
-
-        if class_weights is not None:
-            weight = torch.tensor(np.asarray(class_weights, dtype=np.float32))
-        else:
-            yk = labels[known]
-            counts = np.clip(np.array([(yk == 0).sum(), (yk == 1).sum()], np.float32), 1, None)
-            weight = torch.tensor(counts.sum() / (2.0 * counts), dtype=torch.float32)
-
-        encoder = GraphSAGE(self._in_dim, self.hidden_dim, self.num_layers,
-                            out_channels=self.hidden_dim, dropout=self.dropout)
-        head = nn.Linear(self.hidden_dim, 2)
-        proj = nn.Linear(self.hidden_dim, self.hidden_dim)
-        params = list(encoder.parameters()) + list(head.parameters()) + list(proj.parameters())
-        optim = torch.optim.Adam(params, lr=self.lr, weight_decay=self.weight_decay)
-
-        def nt_xent(z1, z2, temp):
-            # sampled subset for a tractable contrastive loss on large graphs
-            m = z1.shape[0]
-            idx = torch.randperm(m)[: min(1024, m)]
-            a = F.normalize(z1[idx], dim=1)
-            b = F.normalize(z2[idx], dim=1)
-            logits = a @ b.t() / temp
-            target = torch.arange(a.shape[0])
-            return 0.5 * (F.cross_entropy(logits, target) + F.cross_entropy(logits.t(), target))
-
-        encoder.train(); head.train(); proj.train()
-        for _ in range(self.epochs):
-            optim.zero_grad()
-            h = encoder(x, ei)
-            logits = head(h)
-            sup = F.cross_entropy(logits[mask], y[mask], weight=weight)
-            # augmented view: random feature masking
-            drop = (torch.rand_like(x) > self.mask_rate).float()
-            h2 = encoder(x * drop, ei)
-            con = nt_xent(proj(h), proj(h2), self.temperature)
-            (sup + self.contrastive_weight * con).backward()
-            optim.step()
-
-        self._model = (encoder, head)
-        encoder.eval(); head.eval()
-        with torch.no_grad():
-            scores = torch.softmax(head(encoder(x, ei)), dim=1)[:, 1]
-        self._cached_scores = scores.cpu().numpy().astype(np.float64)
-
-    def score(self, node_ids):
-        if self._cached_scores is None:
-            raise RuntimeError(f"{self.model_id}: score called before fit")
-        ids = np.asarray(list(node_ids), dtype=np.int64)
-        if ids.size == 0:
-            return np.empty((0,), dtype=np.float64)
-        invalid = ids[(ids < 0) | (ids >= self._num_nodes)]
-        if invalid.size > 0:
-            raise KeyError(f"{self.model_id}: unknown node id(s) {invalid.tolist()}")
-        return self._finalize_scores(self._cached_scores[ids], expected_len=ids.size)
-
-    def score_graph(self, graph: GraphArtifacts) -> np.ndarray:
-        return self.score(range(int(graph.num_nodes)))
-
-    def _extra_state(self) -> dict:
-        return {"_cached_scores": self._cached_scores, "_in_dim": self._in_dim}
+    def _hyper(self) -> dict:
+        return {
+            **super()._hyper(),
+            "contrastive_weight": self.contrastive_weight,
+            "mask_rate": self.mask_rate,
+            "temperature": self.temperature,
+            "contrast_sample": self.contrast_sample,
+        }

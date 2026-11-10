@@ -102,8 +102,15 @@ class BaseDetector:
         return self._finalize_scores(raw, expected_len=ids.size)
 
     def score_graph(self, graph: GraphArtifacts) -> np.ndarray:
-        """Return P(illicit) in [0, 1] for every node in the graph."""
-        return self.score(range(int(graph.num_nodes)))
+        """Return P(illicit) in [0, 1] for every node of ``graph`` itself.
+
+        Uses the given graph's features (not the ones cached at fit time), so
+        explainers that score masked copies of a graph see the effect.
+        """
+        if self._model is None:
+            raise RuntimeError(f"{self.model_id}: score called before fit")
+        X = np.asarray(graph.node_features, dtype=np.float64)
+        return self._finalize_scores(self._predict_proba(X), expected_len=int(graph.num_nodes))
 
     def save(self, path: str) -> None:
         """Persist the fitted model and cached features to `path`."""
