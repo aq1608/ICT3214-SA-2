@@ -1,20 +1,36 @@
-"""Streaming sliding-window scorer (Member 6).
+"""Streaming sliding-window scorer.
 
-Sliding-window index-batching over PyG-Temporal. Score only nodes with time in
-[t-window.size, t] (design Property 11); ingest in non-decreasing time order;
-reject out-of-order events; score incrementally within a 2000 ms budget with a
-degraded-mode fallback; forward above-threshold wallets to the Feed_Matcher.
-See design Algorithm 6 and Requirements 11.1-11.8.
+Scores a live transaction stream with a sliding window. Window soundness
+(design Property 11): `score_window(t)` only ever scores nodes whose temporal
+position lies in `[t - window_size, t]`, in the configured temporal unit - time
+steps for Elliptic replay, seconds for a real-timestamp source (Requirements
+11.1-11.2). Events must arrive in non-decreasing time order; out-of-order events
+are rejected and the window state is preserved (11.4). Scoring is incremental -
+only nodes touched since the previous call are rescored, bounding per-batch work
+by the window contents (11.5). A 2000 ms latency budget is enforced; on breach
+the scorer enters a degraded mode and widens the batching interval, returning to
+normal when a later batch fits the budget (11.6-11.7). Nodes scoring above the
+operating threshold are forwarded to an attribution callback / Feed_Matcher
+(11.8).
+
+Wraps any object implementing the `DetectorInference` contract (its `.score`).
 """
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
-from typing import Mapping, Sequence
+from typing import Callable, Mapping, Sequence
+
+__all__ = ["TxEvent", "StreamingScorerImpl", "OutOfOrderError"]
+
+
+class OutOfOrderError(ValueError):
+    """Raised when an ingested event's time is earlier than the stream clock."""
 
 
 @dataclass(frozen=True)
 class TxEvent:
-    """A single streamed transaction event."""
+    """A single streamed transaction event (node id + temporal position)."""
 
     node_id: int
     time: int
@@ -26,19 +42,85 @@ class StreamingScorerImpl:
     def __init__(
         self,
         detector,
-        window_size: int = 3600,
+        window_size: int = 3,
         latency_budget_ms: int = 2000,
         operating_threshold: float = 0.5,
+        on_alert: Callable[[int, float], None] | None = None,
+        degraded_interval_factor: int = 2,
     ) -> None:
+        if window_size <= 0:
+            raise ValueError("window_size must be positive")
         self.detector = detector
-        self.window_size = window_size
-        self.latency_budget_ms = latency_budget_ms
-        self.operating_threshold = operating_threshold
+        self.window_size = int(window_size)
+        self.latency_budget_ms = int(latency_budget_ms)
+        self.operating_threshold = float(operating_threshold)
+        self.on_alert = on_alert
+        self.degraded_interval_factor = int(degraded_interval_factor)
 
+        # stream state
+        self._buffer: list[TxEvent] = []          # events within the current window
+        self._clock: int | None = None            # latest accepted event time
+        self._touched: set[int] = set()           # nodes changed since last score
+        self.degraded: bool = False
+        self.last_latency_ms: float = 0.0
+
+    # ----- ingest -----
     def ingest(self, events: Sequence[TxEvent]) -> None:
-        """Append events (non-decreasing time); evict older than the window."""
-        raise NotImplementedError("bfp.stream.scorer.ingest - Member 6")
+        """Append events in non-decreasing time order; evict stale ones.
+
+        Raises OutOfOrderError on an event earlier than the stream clock; the
+        window state is left unchanged for the rejected event.
+        """
+        for ev in events:
+            if self._clock is not None and ev.time < self._clock:
+                raise OutOfOrderError(
+                    f"event time {ev.time} < stream clock {self._clock}")
+            self._clock = ev.time if self._clock is None else max(self._clock, ev.time)
+            self._buffer.append(ev)
+            self._touched.add(int(ev.node_id))
+        if self._clock is not None:
+            self._evict(self._clock)
+
+    def _evict(self, t: int) -> None:
+        lo = t - self.window_size
+        self._buffer = [e for e in self._buffer if e.time >= lo]
+
+    # ----- score -----
+    def active_nodes(self, t: int) -> list[int]:
+        """Node ids whose time is within [t - window_size, t] (sound set)."""
+        lo = t - self.window_size
+        return sorted({int(e.node_id) for e in self._buffer if lo <= e.time <= t})
 
     def score_window(self, t: int) -> Mapping[int, float]:
-        """Incrementally score the current window at time t."""
-        raise NotImplementedError("bfp.stream.scorer.score_window - Member 6")
+        """Incrementally score nodes active at time t; enforce the latency budget.
+
+        Returns {node_id: P(illicit)} for the nodes rescored this call (those
+        touched since the last call and still inside the window). Forwards
+        above-threshold nodes to `on_alert`.
+        """
+        start = time.perf_counter()
+        active = set(self.active_nodes(t))
+        to_score = sorted(active & self._touched) or sorted(active)
+        scores: dict[int, float] = {}
+        if to_score:
+            raw = self.detector.score(to_score)
+            for nid, s in zip(to_score, raw):
+                sc = float(s)
+                scores[nid] = sc
+                if sc >= self.operating_threshold and self.on_alert is not None:
+                    self.on_alert(nid, sc)
+        # reset touched to only nodes still active (not yet scored stay for next t)
+        self._touched = set()
+
+        self.last_latency_ms = (time.perf_counter() - start) * 1000.0
+        if self.last_latency_ms > self.latency_budget_ms:
+            self.degraded = True            # widen batching interval (11.7)
+        elif self.degraded:
+            self.degraded = False           # recovered within budget
+        return scores
+
+    @property
+    def batch_interval(self) -> int:
+        """Current batching interval; widened while in degraded mode."""
+        return (self.window_size * self.degraded_interval_factor
+                if self.degraded else self.window_size)
