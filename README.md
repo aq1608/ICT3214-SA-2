@@ -162,6 +162,7 @@ the **exact files to implement**, the **config keys** you own, and the
 - **Consumes:** winning detector (`DetectorInference`) from Member 4, `address_index` from Member 1
 - **Produces (artifacts):** `artifacts/reports/` (STIX bundles + forensic reports)
 - **Un-skip tests:** `tests/properties/test_attribute_properties.py`, `tests/properties/test_explain_properties.py`
+- **Run:** `pip install -e .[attribution]` then `python scripts/run_attribution.py` (add `--scores <npy> --reports N` once the detector lands). Docs + real-data coverage: [`docs/ATTRIBUTION.md`](docs/ATTRIBUTION.md)
 - **External libraries/sources:** [OFAC SDN](https://ofac.treasury.gov) - [Ransomwhere (doi:10.5281/zenodo.6512122)](https://doi.org/10.5281/zenodo.6512122) - [CryptoScamDB](https://cryptoscamdb.org) - [MITRE ATT&CK](https://attack.mitre.org) - [STIX 2.1 (OASIS)](https://docs.oasis-open.org/cti/stix/v2.1/stix-v2.1.html) - [python-stix2](https://stix2.readthedocs.io) - [SubgraphX (arXiv:2102.05152)](https://arxiv.org/abs/2102.05152) - [GNNExplainer (arXiv:1903.03894)](https://arxiv.org/abs/1903.03894)
 
 ### Member 6 - `bfp.eval` + `bfp.stream` + `bfp.dashboard` (eval EARLY; stream/dashboard last)
@@ -217,16 +218,17 @@ test is passing. Note the date/author next to a completed section if useful.
 - [x] `tests/properties/test_detect_properties.py` un-skipped and passing (Property 8 for RF + Member 4 GNNs; GraphSAGE pending a real `score_graph`)
 
 **Member 5 - `bfp.attribute` + `bfp.explain`**
-- [ ] `bfp/attribute/feeds.py` - `FeedMatcherImpl`
-- [ ] `bfp/attribute/cluster.py` - `ActorClustererImpl`
-- [ ] `bfp/attribute/attack.py` - `AttackMapperImpl`
-- [ ] `bfp/attribute/stix.py` - `StixExporterImpl`
-- [ ] `bfp/explain/queue.py` - `ExplanationQueue`
-- [ ] `bfp/explain/explainer.py` - SubgraphX + GNNExplainer
-- [ ] `bfp/explain/flow.py` - `FundFlowTracerImpl`
-- [ ] `bfp/explain/report.py` - `ForensicReporterImpl`
-- [ ] `tests/properties/test_attribute_properties.py` un-skipped and passing
-- [ ] `tests/properties/test_explain_properties.py` un-skipped and passing
+- [x] `bfp/attribute/feeds.py` - `FeedMatcherImpl`
+- [x] `bfp/attribute/cluster.py` - `ActorClustererImpl`
+- [x] `bfp/attribute/attack.py` - `AttackMapperImpl`
+- [x] `bfp/attribute/stix.py` - `StixExporterImpl`
+- [x] `bfp/explain/queue.py` - `ExplanationQueue`
+- [x] `bfp/explain/explainer.py` - SubgraphX + GNNExplainer (model-agnostic; validated on a mock GNN until Member 4's detector lands)
+- [x] `bfp/explain/flow.py` - `FundFlowTracerImpl`
+- [x] `bfp/explain/report.py` - `ForensicReporterImpl`
+- [x] `tests/properties/test_attribute_properties.py` un-skipped and passing (26 tests)
+- [x] `tests/properties/test_explain_properties.py` un-skipped and passing (21 tests)
+- [x] `scripts/run_attribution.py` + `docs/ATTRIBUTION.md` - real-data coverage: 0 of 14,266 illicit-labelled wallets are feed-listed (see docs §4)
 
 **Member 6 - `bfp.eval` + `bfp.stream` + `bfp.dashboard`**
 - [ ] `bfp/eval/evaluator.py` - `EvaluatorImpl` (build EARLY)

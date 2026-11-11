@@ -1,82 +1,134 @@
-"""Feed matching against crypto-IOC feeds.
+"""Feed matching against crypto-IOC feeds (Member 5).
 
-Honest attribution (design Property 7): a `FeedHit` is returned only when a
-wallet's canonical key byte-equals a feed key recorded in the `AddressIndex`;
-a wallet with no feed key yields no hit and is recorded as unmatched - matches
-are never fabricated. The index is produced by Member 1's
-`AddressCanonicalizerImpl.build_index`, which validates feed entries strictly,
-so by the time it reaches here each `feed_key` is already a validated,
-canonical match (possibly several feeds joined by "|"). See Requirements
-7.1-7.3, 7.8, 7.9.
+Honest attribution: a hit is returned only when the wallet''s canonical feed key
+byte-equals a validated feed entry; never fabricate a match (design Property 7).
+Feeds are untrusted external data - schema-validate and reject bad entries.
+See Requirements 7.1-7.3, 7.8, 7.9.
 
-Matching uses the SAME deterministic normalization on the query wallet that
-Member 1 used on both nodes and feeds (whitespace-trim + NFC + optional URI
-strip), so identical raw addresses always produce identical keys.
+The validated feed entries are the ``AddressIndex`` rows whose ``feed_key`` is
+set: Member 1 builds that column only from feed entries that passed full
+Base58Check / bech32 checksum validation. ``feed_key`` is a ``|``-joined list
+of feed names (``"ofac|ransomwhere"``). A wallet matching such a row yields one
+:class:`FeedHit` per feed named, with ``FeedHit.feed_key`` = the canonical key
+that matched and ``FeedHit.wallet`` = the wallet string as given.
 """
 from __future__ import annotations
 
-import unicodedata
-from typing import Sequence
+from typing import Callable, Iterable, Mapping, Sequence
 
-from bfp.contracts import AddressIndex, FeedHit
+import numpy as np
 
-__all__ = ["FeedMatcherImpl", "normalize_key"]
+from bfp.contracts import AddressIndex, FeedHit, SchemaError
 
-# Feeds this matcher understands (any extra feed label in the index still
-# matches; this tuple is only used to split a joined "ofac|ransomwhere" key).
-_KNOWN_FEEDS = ("ofac", "ransomwhere", "cryptoscamdb")
-
-
-def normalize_key(address: str) -> str:
-    """Deterministic key used on BOTH sides of a match.
-
-    Mirrors Member 1's canonicalization closely enough for byte-equality: strip
-    surrounding whitespace and apply Unicode NFC. Base58 case is preserved
-    (Bitcoin addresses are case-significant); the index stores keys in the same
-    form, so equal raw addresses map to equal keys.
-    """
-    if address is None:
-        return ""
-    return unicodedata.normalize("NFC", str(address).strip())
+from .context import KNOWN_FEEDS, normalize_address
 
 
 class FeedMatcherImpl:
-    """Match flagged wallets against OFAC / Ransomwhere / CryptoScamDB feeds."""
+    """Match flagged wallets against OFAC / Ransomwhere / CryptoScamDB feeds.
 
-    def __init__(self) -> None:
-        self.unmatched: list[str] = []      # wallets with no feed key (honest record)
+    Args:
+        canonicalize: maps a wallet string to its canonical key, returning
+            ``None`` (or raising ``ValueError``) to reject it. Defaults to
+            :func:`~bfp.attribute.context.normalize_address`; integration code
+            may pass Member 1's ``AddressCanonicalizerImpl().try_canonicalize``.
+        feeds: feed names accepted from the index; any other name is rejected
+            and counted in :attr:`last_report`.
+        feed_entries: optional second source of truth, ``{feed: canonical
+            addresses}``. When given, a hit also requires the key to be in that
+            feed's set - so a tampered or stale index cannot create a hit.
+    """
+
+    def __init__(
+        self,
+        canonicalize: Callable[[str], str | None] | None = None,
+        feeds: Iterable[str] = KNOWN_FEEDS,
+        feed_entries: Mapping[str, Iterable[str]] | None = None,
+    ) -> None:
+        self._canonicalize = canonicalize or normalize_address
+        self.feeds = frozenset(f.lower() for f in feeds)
+        self.feed_entries = (
+            None if feed_entries is None
+            else {f.lower(): frozenset(v) for f, v in feed_entries.items()})
         self.last_report: dict = {}
+        self._table_src: AddressIndex | None = None
+        self._table: dict[str, tuple[str, ...]] = {}
+        self._table_report: dict = {}
 
-    def match(self, wallets: Sequence[str], index: AddressIndex) -> list[FeedHit]:
-        """Return a `FeedHit` per (wallet, feed) where the wallet's canonical
-        key carries that feed in the index. Wallets with no feed key are
-        recorded in `self.unmatched` and produce no hit."""
-        # canonical_address -> feed_key string (or None) from the index
-        feed_of = {}
-        for addr, key in zip(index.canonical_address, index.feed_key):
-            feed_of[str(addr)] = (None if key is None else str(key))
+    # ------------------------------------------------------------------ #
+    def _canon(self, wallet: object) -> str | None:
+        if wallet is None:
+            return None
+        try:
+            key = self._canonicalize(str(wallet))
+        except ValueError:
+            return None
+        return key if isinstance(key, str) and key else None
 
-        hits: list[FeedHit] = []
-        self.unmatched = []
-        matched_wallets = set()
-        for raw in wallets:
-            key = normalize_key(raw)
-            feed_key = feed_of.get(key)
-            if not feed_key:                         # None or empty -> unattributed
-                self.unmatched.append(raw)
+    def _validated_table(self, index: AddressIndex) -> dict[str, tuple[str, ...]]:
+        """``{canonical key: feeds}`` for every feed-listed row, schema-checked."""
+        if index is self._table_src:
+            return self._table
+        addr = np.asarray(index.canonical_address, dtype=object)
+        node = np.asarray(index.node_id)
+        fkey = np.asarray(index.feed_key, dtype=object)
+        if not (addr.ndim == node.ndim == fkey.ndim == 1) or not (len(addr) == len(node) == len(fkey)):
+            raise SchemaError("AddressIndex columns must be 1-D and of equal length")
+
+        report = {"index_rows": int(len(addr)), "feed_rows": 0,
+                  "rejected_rows": 0, "rejected_feed_labels": {}}
+        table: dict[str, tuple[str, ...]] = {}
+        listed = np.flatnonzero(np.array([v is not None for v in fkey], dtype=bool))
+        for i in listed:
+            raw, key = fkey[i], addr[i]
+            if not isinstance(raw, str) or not isinstance(key, str) or not key:
+                report["rejected_rows"] += 1
                 continue
-            # a wallet may appear in several feeds ("ofac|ransomwhere")
-            for feed in feed_key.split("|"):
-                feed = feed.strip()
-                if feed:
-                    hits.append(FeedHit(wallet=raw, feed=feed, feed_key=key))
-                    matched_wallets.add(raw)
+            names = []
+            for part in raw.split("|"):
+                name = part.strip().lower()
+                if name in self.feeds:
+                    names.append(name)
+                else:
+                    bad = report["rejected_feed_labels"]
+                    bad[part] = bad.get(part, 0) + 1
+            if not names:
+                report["rejected_rows"] += 1
+                continue
+            if key in table:  # the index is meant to be bijective
+                raise SchemaError(f"AddressIndex lists canonical address {key!r} twice")
+            table[key] = tuple(sorted(set(names)))
+            report["feed_rows"] += 1
 
+        self._table_src, self._table, self._table_report = index, table, report
+        return table
+
+    # ------------------------------------------------------------------ #
+    def match(self, wallets: Sequence[str], index: AddressIndex) -> list[FeedHit]:
+        table = self._validated_table(index)
+        hits: list[FeedHit] = []
+        seen: set[tuple[str, str]] = set()
+        rejected = 0
+        per_feed = {f: 0 for f in sorted(self.feeds)}
+        for wallet in wallets:
+            key = self._canon(wallet)
+            if key is None:
+                rejected += 1
+                continue
+            for feed in table.get(key, ()):
+                if self.feed_entries is not None and key not in self.feed_entries.get(feed, ()):
+                    continue
+                if (key, feed) in seen:
+                    continue
+                seen.add((key, feed))
+                hits.append(FeedHit(wallet=str(wallet), feed=feed, feed_key=key))
+                per_feed[feed] = per_feed.get(feed, 0) + 1
+
+        matched = {h.feed_key for h in hits}
         self.last_report = {
-            "wallets_checked": len(list(wallets)),
-            "wallets_matched": len(matched_wallets),
-            "wallets_unmatched": len(self.unmatched),
-            "feed_hits": len(hits),
-            "by_feed": {f: sum(1 for h in hits if h.feed == f) for f in _KNOWN_FEEDS},
+            **self._table_report,
+            "wallets_queried": len(wallets),
+            "wallets_rejected": rejected,
+            "wallets_matched": len(matched),
+            "hits_per_feed": per_feed,
         }
         return hits
