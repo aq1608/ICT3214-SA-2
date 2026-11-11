@@ -13,7 +13,8 @@ hot path), matching Property 10.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from typing import Mapping
 
 import numpy as np
 
@@ -39,6 +40,8 @@ class PipelineConfig:
     max_reports: int = 25                 # cap: forensic reports are heavy to read
     max_hops: int = 4
     seed: int = 42
+    explain_time_budget_s: float = 20.0   # per node; SubgraphX -> baseline past this
+    stix_timestamp: str = "2024-01-01T00:00:00.000Z"  # fixed so reruns are byte-identical
 
 
 def run_pipeline(raw_dir: str, config_path: str) -> list[ForensicReport]:
@@ -69,22 +72,30 @@ def run_pipeline_on(
     detector: DetectorInference,
     cfg: PipelineConfig | None = None,
     address_index: AddressIndex | None = None,
+    feed_context: Mapping | None = None,
 ) -> list[ForensicReport]:
     """Run Detect -> Attribute -> Explain -> Report on an in-memory graph.
 
     `detector` must already be fitted. Returns one ForensicReport per flagged
-    (score >= threshold) test node, up to `cfg.max_reports`.
+    (score >= threshold) test node, up to `cfg.max_reports`. `feed_context`
+    (`bfp.attribute.load_feed_context`) adds feed families/categories so actors
+    get named and ATT&CK-mapped.
     """
-    from bfp.attribute import ActorClustererImpl, AttackMapperImpl, FeedMatcherImpl, StixExporterImpl
-    from bfp.explain import ForensicReporterImpl, FundFlowTracerImpl
-    from bfp.explain.explainer import explain_with_fallback
+    from bfp.attribute import (
+        ActorClustererImpl,
+        AttackMapperImpl,
+        FeedMatcherImpl,
+        StixExporterImpl,
+        attribution_for,
+    )
+    from bfp.explain import ForensicReporterImpl, FundFlowTracerImpl, SubgraphXExplainer
 
     cfg = cfg or PipelineConfig()
 
     # 1) DETECT: score the test split, flag illicit
     test_ids = np.asarray(split.test_nodes, dtype=np.int64)
     scores = np.asarray(detector.score(test_ids), dtype=np.float64)
-    thr = getattr(detector, "threshold", cfg.threshold)
+    thr = float(getattr(detector, "threshold", cfg.threshold))
     flagged_mask = scores >= thr
     flagged = test_ids[flagged_mask]
     flagged_scores = scores[flagged_mask]
@@ -93,52 +104,37 @@ def run_pipeline_on(
     flagged = flagged[order]
     flagged_scores = flagged_scores[order]
 
-    # 2) ATTRIBUTE: match flagged wallets against the feeds (if an index is given)
-    matcher = FeedMatcherImpl()
-    clusterer = ActorClustererImpl()
-    mapper = AttackMapperImpl()
-    exporter = StixExporterImpl()
-
+    # 2) ATTRIBUTE (Member 5): match flagged wallets against the CTI feeds,
+    #    cluster into actors, map ATT&CK. Without an address index every
+    #    flagged node is honestly "unattributed".
+    exporter = StixExporterImpl(cfg.stix_timestamp)
     wallet_of = _wallet_keys(graph, address_index)
-    attributions: dict[int, Attribution] = {}
+    clusters = []
     if address_index is not None:
         flagged_wallets = [wallet_of[int(n)] for n in flagged if int(n) in wallet_of]
-        hits = matcher.match(flagged_wallets, address_index)
-        clusters = clusterer.cluster(hits, graph, unmatched_wallets=matcher.unmatched)
-        wallet_to_cluster = {}
-        for c in clusters:
-            techs = mapper.map_techniques(c)
-            c_with = type(c)(actor_id=c.actor_id, label=c.label, wallets=c.wallets,
-                             attack_techniques=techs)
-            for w in c.wallets:
-                wallet_to_cluster[w] = c_with
-        for n in flagged:
-            w = wallet_of.get(int(n))
-            c = wallet_to_cluster.get(w) if w else None
-            if c is not None:
-                attributions[int(n)] = Attribution(actor=c, label=c.label,
-                                                    attack_techniques=c.attack_techniques,
-                                                    wallets=c.wallets)
+        hits = FeedMatcherImpl().match(flagged_wallets, address_index)
+        clusterer = ActorClustererImpl(flagged=flagged_wallets, index=address_index,
+                                       context=feed_context)
+        mapper = AttackMapperImpl(feed_context)
+        clusters = [replace(c, attack_techniques=mapper.map_techniques(c))
+                    for c in clusterer.cluster(hits, graph)]
 
-    # 3) EXPLAIN + 4) REPORT (offline, after detection)
+    # 3) EXPLAIN + 4) REPORT (offline, after detection). SubgraphX falls back
+    #    to the GNNExplainer baseline by itself on failure / timeout.
+    explainer = SubgraphXExplainer(time_budget_s=cfg.explain_time_budget_s, seed=cfg.seed)
     tracer = FundFlowTracerImpl()
-    reporter = ForensicReporterImpl()
+    reporter = ForensicReporterImpl(
+        risk_scores={int(n): float(s) for n, s in zip(flagged, flagged_scores)},
+        threshold=thr, stix_exporter=exporter)
     reports: list[ForensicReport] = []
-    for n, s in zip(flagged, flagged_scores):
+    for n in flagged:
         n = int(n)
-        attribution = attributions.get(n) or Attribution(actor=None, label=None,
-                                                          attack_techniques=[], wallets=[])
-        explanation = explain_with_fallback(detector, graph, n)
+        w = wallet_of.get(n)
+        attribution = (attribution_for([w], clusters) if w else
+                       Attribution(actor=None, label=None, attack_techniques=[], wallets=[]))
+        explanation = explainer.explain(detector, graph, n)
         flow = tracer.trace(graph, n, max_hops=cfg.max_hops)
-        stix = None
-        if attribution.actor is not None and attribution.actor.wallets:
-            try:
-                stix = exporter.export(attribution.actor, attribution.actor.wallets)
-            except Exception:
-                stix = None
-        reports.append(reporter.render(n, attribution, explanation, flow,
-                                       risk_score=float(s), threshold=float(thr),
-                                       stix_bundle=stix))
+        reports.append(reporter.render(n, attribution, explanation, flow))
     return reports
 
 

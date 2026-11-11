@@ -20,6 +20,7 @@ services:
     command: >
       streamlit run bfp/dashboard/app.py
       --server.port=8501 --server.address=0.0.0.0
+      --browser.serverAddress=localhost
       --server.headless=true --browser.gatherUsageStats=false
     ports:
       - "8501:8501"
