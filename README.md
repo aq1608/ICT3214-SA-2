@@ -211,10 +211,10 @@ test is passing. Note the date/author next to a completed section if useful.
 - [ ] contributes to `tests/properties/test_detect_properties.py`
 
 **Member 4 - `bfp.detect` (temporal, subgraph, compare)**
-- [x] `bfp/detect/temporal.py` - Temporal GNN (strict-inductive, early-stopped; 2026-11-10 Carric)
-- [x] `bfp/detect/subgraph_contrastive.py` - Subgraph-Contrastive (strict-inductive, early-stopped; 2026-11-10 Carric)
+- [x] `bfp/detect/temporal.py` - Temporal GNN (strict-inductive, early-stopped, focal loss; 2026-11-11 Carric)
+- [x] `bfp/detect/subgraph_contrastive.py` - Subgraph-Contrastive (strict-inductive, early-stopped, focal loss; 2026-11-11 Carric)
 - [x] `bfp/detect/wallet.py` + `scripts/train_wallet_detector.py` - wallet GraphSAGE -> `artifacts/scores_wallets.npy` for Member 5 (2026-11-10 Carric)
-- [ ] `bfp/detect/compare.py` - `compare_models` + winning-detector export (still picks the winner on test AUPRC; switch to validation)
+- [x] `bfp/detect/compare.py` - `compare_models` picks the winner on **validation** AUPRC, writes `comparison.md`, every checkpoint and `winner.pkl`/`winner.json` (`load_winner`) (2026-11-11 Carric)
 - [x] `tests/properties/test_detect_properties.py` un-skipped and passing (Property 8 for RF + Member 4 GNNs; GraphSAGE pending a real `score_graph`)
 
 **Member 5 - `bfp.attribute` + `bfp.explain`**

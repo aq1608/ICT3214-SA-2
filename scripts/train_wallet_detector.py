@@ -6,7 +6,9 @@ through the shared EvaluatorImpl, and writes:
 
     artifacts/scores_wallets.npy                    P(illicit) per wallet node (N,)
     artifacts/checkpoints/wallet_graphsage.pkl      detector for the explainers
-    artifacts/results/wallet_graphsage.json         EvaluationResult
+    artifacts/results_wallets/wallet_graphsage.json EvaluationResult (kept apart from
+                                                    artifacts/results/, which the
+                                                    dashboard ranks as transaction models)
 
 Member 5 then runs:
     python scripts/run_attribution.py --scores artifacts/scores_wallets.npy \
@@ -35,7 +37,7 @@ def main() -> int:
     ap.add_argument("--split", default="artifacts/wallets/splits")
     ap.add_argument("--scores", default="artifacts/scores_wallets.npy")
     ap.add_argument("--checkpoint", default="artifacts/checkpoints/wallet_graphsage.pkl")
-    ap.add_argument("--results", default="artifacts/results")
+    ap.add_argument("--results", default="artifacts/results_wallets")
     ap.add_argument("--epochs", type=int, default=200)
     ap.add_argument("--patience", type=int, default=30)
     ap.add_argument("--eval-every", type=int, default=5)

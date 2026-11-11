@@ -7,6 +7,8 @@ Every GNN built on this base:
   test-period node, edge or feature is ever seen during training;
 - early-stops on validation illicit-class AUPRC, computed on the subgraph up to
   the last validation step (still no test-period data);
+- trains with class-weighted **focal loss** (``loss="focal"``, the README spec
+  for the Member 4 models) or plain class-weighted cross-entropy (``loss="ce"``);
 - tunes its operating threshold to the F1-best point on validation;
 - scores *any* graph it is given in ``score_graph``. This is what Member 5's
   SubgraphX / GNNExplainer rely on: they call ``score_graph`` on masked copies
@@ -49,6 +51,23 @@ def induced_subgraph(edge_index: np.ndarray, keep: np.ndarray) -> tuple[np.ndarr
     return old_to_new[ei[:, emask]], old_to_new
 
 
+def focal_loss(logits, target, weight=None, gamma: float = 2.0):
+    """Class-weighted focal loss (Lin et al. 2017) for 2-class logits.
+
+    ``FL = -w_y * (1 - p_y)^gamma * log(p_y)``, averaged with the class weights
+    as normaliser (the same reduction as weighted ``F.cross_entropy``), so
+    ``gamma=0`` gives exactly weighted cross-entropy. Easy, confidently-right
+    nodes (mostly licit) are down-weighted, focusing training on hard cases.
+    """
+    import torch
+    import torch.nn.functional as F
+
+    logp = F.log_softmax(logits, dim=1).gather(1, target.view(-1, 1)).squeeze(1)
+    mod = (1.0 - logp.exp()).clamp_min(0.0) ** gamma
+    w = weight[target] if weight is not None else torch.ones_like(logp)
+    return -(w * mod * logp).sum() / w.sum().clamp_min(1e-12)
+
+
 class InductiveGnnDetector(BaseDetector):
     """Base for strict-inductive GNN detectors (Member 4)."""
 
@@ -66,6 +85,8 @@ class InductiveGnnDetector(BaseDetector):
         lr: float = 0.005,
         weight_decay: float = 5e-4,
         undirected: bool = True,
+        loss: str = "ce",
+        focal_gamma: float = 2.0,
         tune_threshold: bool = True,
         seed: int = 42,
         verbose: bool = False,
@@ -80,6 +101,10 @@ class InductiveGnnDetector(BaseDetector):
         self.lr = lr
         self.weight_decay = weight_decay
         self.undirected = undirected
+        if loss not in ("ce", "focal"):
+            raise ValueError(f"loss must be 'ce' or 'focal', got {loss!r}")
+        self.loss = loss
+        self.focal_gamma = float(focal_gamma)
         self.tune_threshold = tune_threshold
         self.seed = seed
         self.verbose = verbose
@@ -110,6 +135,8 @@ class InductiveGnnDetector(BaseDetector):
             "num_layers": self.num_layers,
             "dropout": self.dropout,
             "undirected": self.undirected,
+            "loss": self.loss,
+            "focal_gamma": self.focal_gamma,
             "seed": self.seed,
         }
 
@@ -195,7 +222,10 @@ class InductiveGnnDetector(BaseDetector):
             model.train()
             optim.zero_grad()
             logits = model(x_tr, e_tr)
-            loss = F.cross_entropy(logits[idx_tr], y_tr, weight=weight)
+            if self.loss == "focal":
+                loss = focal_loss(logits[idx_tr], y_tr, weight, self.focal_gamma)
+            else:
+                loss = F.cross_entropy(logits[idx_tr], y_tr, weight=weight)
             extra = self._extra_loss(model, x_tr, e_tr)
             if extra is not None:
                 loss = loss + extra

@@ -56,6 +56,7 @@ class SubgraphContrastiveDetector(InductiveGnnDetector):
         lr: float = 0.01,
         **kwargs,
     ) -> None:
+        kwargs.setdefault("loss", "focal")  # README spec: focal loss
         super().__init__(threshold=threshold, lr=lr, **kwargs)
         self.contrastive_weight = contrastive_weight
         self.mask_rate = mask_rate

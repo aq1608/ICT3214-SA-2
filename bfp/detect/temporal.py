@@ -68,6 +68,7 @@ class TemporalGnnDetector(InductiveGnnDetector):
     model_id = "temporal_gnn"
 
     def __init__(self, threshold: float = 0.5, heads: int = 4, time_enc_dim: int = 16, **kwargs) -> None:
+        kwargs.setdefault("loss", "focal")  # README spec: focal loss
         super().__init__(threshold=threshold, **kwargs)
         self.heads = heads
         self.time_enc_dim = time_enc_dim

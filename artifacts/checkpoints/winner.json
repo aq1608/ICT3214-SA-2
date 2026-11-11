@@ -1,0 +1,9 @@
+{
+  "model_id": "random_forest",
+  "class": "bfp.detect.baseline.RandomForestDetector",
+  "selected_on": "val_auprc",
+  "val_auprc": 0.989905272072511,
+  "test_auprc": 0.7830785180336408,
+  "test_best_f1": 0.7876890975482524,
+  "threshold": 0.5
+}

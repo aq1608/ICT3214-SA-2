@@ -28,8 +28,12 @@ PUBLISHED_BENCHMARKS = {
 
 
 def save_result(result: EvaluationResult, out_dir: str = "artifacts/results",
-                published: dict | None = None) -> str:
-    """Write one `<model_id>.json` under `out_dir`; return its path."""
+                published: dict | None = None, extra: dict | None = None) -> str:
+    """Write one `<model_id>.json` under `out_dir`; return its path.
+
+    ``extra`` adds fields to the JSON (e.g. ``val_auprc`` used for model
+    selection) without touching the frozen ``EvaluationResult`` contract.
+    """
     os.makedirs(out_dir, exist_ok=True)
     payload = asdict(result)
     # dict keys are floats (percentiles) -> JSON needs str keys
@@ -37,6 +41,8 @@ def save_result(result: EvaluationResult, out_dir: str = "artifacts/results",
         payload[k] = {str(kk): vv for kk, vv in payload[k].items()}
     if published is not None:
         payload["published"] = published
+    if extra:
+        payload.update(extra)
     path = os.path.join(out_dir, f"{result.model_id or 'model'}.json")
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(payload, fh, indent=2, sort_keys=True)

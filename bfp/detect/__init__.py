@@ -4,7 +4,7 @@ Four detectors of increasing structural awareness, all behind one interface,
 plus the model comparison that selects the winning detector.
 """
 from .baseline import IsolationForestDetector, RandomForestDetector
-from .compare import compare_models
+from .compare import compare_models, load_winner
 from .graphsage import GraphSageDetector
 from .results import (
     PUBLISHED_BENCHMARKS,
@@ -24,6 +24,7 @@ __all__ = [
     "SubgraphContrastiveDetector",
     "WalletGraphSageDetector",
     "compare_models",
+    "load_winner",
     "save_result",
     "load_result",
     "load_all_results",
