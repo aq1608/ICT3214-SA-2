@@ -21,6 +21,7 @@ PAGES = {
     "Fund-flow / explanation": pages.fund_flow_view,
     "Synthetic-data validation": pages.synthetic_validation,
     "Downloads": pages.downloads,
+    "Live chain": pages.live_chain,
 }
 
 ICONS = {
@@ -31,6 +32,7 @@ ICONS = {
     "Fund-flow / explanation": ":material/hub:",
     "Synthetic-data validation": ":material/science:",
     "Downloads": ":material/download:",
+    "Live chain": ":material/currency_bitcoin:",
 }
 
 
@@ -39,6 +41,7 @@ SECTIONS = {
     "Detect": ["Overview", "Model comparison", "Live stream"],
     "Attribute & explain": ["Entity investigation", "Fund-flow / explanation", "Downloads"],
     "Data": ["Synthetic-data validation"],
+    "Live demo": ["Live chain"],
 }
 
 
@@ -66,6 +69,7 @@ def main() -> None:
     page = st.navigation({
         section: [nav[label] for label in labels] for section, labels in SECTIONS.items()})
     st.sidebar.caption("Blockchain Forensics Pipeline · Detect → Attribute → Explain")
+    pages.glossary_sidebar()
     missing = [k for k, v in status.items() if not v]
     if missing:
         st.sidebar.caption("Pages marked *(no data)* are waiting on pipeline "

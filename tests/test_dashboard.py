@@ -15,7 +15,8 @@ from bfp.dashboard.app import PAGES
 
 def test_page_registry_complete():
     expected = {"Overview", "Model comparison", "Live stream", "Entity investigation",
-                "Fund-flow / explanation", "Synthetic-data validation", "Downloads"}
+                "Fund-flow / explanation", "Synthetic-data validation", "Downloads",
+                "Live chain"}
     assert set(PAGES) == expected
     assert all(callable(fn) for fn in PAGES.values())
 
@@ -161,3 +162,53 @@ def test_parse_report_md_member5_markdown():
     assert a["fidelity"] == 0.812 and a["sparsity"] == 0.4 and a["explainer"] == "SubgraphX"
     assert b["node_id"] == 7 and b["actor"] is None and b["attack_techniques"] == []
     assert b["stix_bundle_id"] is None and b["fund_flow_paths"] == [] and b["fidelity"] is None
+
+
+def test_live_graph_dot_marks_listed_and_flagged():
+    g = {"nodes": [{"id": 0, "address": "bcrt1qlisted0000", "listed": True, "score": None, "taint_hops": 0},
+                   {"id": 1, "address": "bcrt1qflagged000", "listed": False, "score": 0.81, "taint_hops": 1}],
+         "edges": [{"src": 0, "dst": 1, "btc": 1.5, "n_tx": 1, "txid": "t"}]}
+    dot = pages.live_graph_dot(g, selected="bcrt1qflagged000")
+    assert dot.startswith("digraph") and "CTI-listed" in dot and "risk 0.81" in dot
+    assert "n0 -> n1" in dot and "penwidth=3" in dot
+
+
+def test_plain_language_summaries():
+    dr = {"graph": {"label_counts": {"illicit": 10, "licit": 90, "unknown": 100}}}
+    results = {"random_forest": {"auprc": 0.8, "f1": {"95.0": 0.7, "96.0": 0.6},
+                                 "precision": {"95.0": 0.9, "96.0": 0.95},
+                                 "recall": {"95.0": 0.6, "96.0": 0.5}}}
+    s = pages.overview_summary(dr, results, {"flagged_reports": 25, "attributed": 3})
+    assert "200 Bitcoin transactions" in s and "top 5%" in s
+    assert "60% of the illicit ones" in s and "90% of its alerts" in s and "3 of them" in s
+    assert pages.overview_summary(None, {}, None) is None
+
+    state = {"height": 500, "addresses": 1200, "transactions": 900, "alerts": 12,
+             "metrics": {"precision": 0.75, "recall": 1.0, "true_positives": 9,
+                         "false_positives": 3, "illicit_addresses_on_chain": 9,
+                         "mean_blocks_to_detect": 0.5}}
+    s = pages.live_summary(state)
+    assert "block **500**" in s and "precision **75%**" in s and "recall **100%**" in s
+    assert "3 are false alarms" in s and "0.5 blocks" in s
+    assert pages.live_summary({}) is None
+
+
+def test_every_live_rule_has_a_plain_label():
+    from bfp.chain.detector import RULES
+
+    assert set(RULES) | {"anomaly"} <= set(pages.RULE_LABELS)
+    for term in ("Precision", "Recall", "AUPRC", "Risk score", "Threshold"):
+        assert term in pages.GLOSSARY
+
+
+def test_live_neighbourhood_limits_graph_to_picked_alert():
+    nodes = [{"id": i, "address": f"a{i}", "listed": i == 0, "score": 0.9, "taint_hops": i}
+             for i in range(6)]
+    edges = [{"src": i, "dst": i + 1, "btc": 1.0, "n_tx": 1, "txid": "t"} for i in range(3)]
+    edges.append({"src": 4, "dst": 5, "btc": 1.0, "n_tx": 1, "txid": "t"})   # other campaign
+    g = {"nodes": nodes, "edges": edges}
+    assert pages.live_neighbourhood(g, "a2", 1) == {1, 2, 3}
+    assert pages.live_neighbourhood(g, "a2", 4) == {0, 1, 2, 3}
+    assert pages.live_neighbourhood(g, "missing", 2) == set()
+    dot = pages.live_graph_dot(g, selected="a2", only={1, 2, 3})
+    assert "n1 -> n2" in dot and "n4" not in dot and "fontsize=14" in dot

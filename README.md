@@ -56,6 +56,24 @@ docker compose up            # `demo` regenerates artifacts/, `dashboard` serves
 
 Keep the venv route above as well - markers may not have Docker.
 
+## Live demo: real-time detection on a local Bitcoin chain
+
+A Docker profile runs a private Bitcoin **regtest** node with simulated licit
+traffic and an on-demand ransomware laundering campaign (peel chain → fan-out →
+sweep → exchange cash-out). A monitor scores every block live through the
+existing scorer, attribution, STIX, fund-flow and report stages, shown on the
+dashboard's **Live chain** page. No real funds; the CTI entry is simulated.
+
+```bash
+powershell -ExecutionPolicy Bypass -File scripts\live_demo.ps1 up       # build, start, wait, open browser
+powershell -ExecutionPolicy Bypass -File scripts\live_demo.ps1 attack   # trigger a campaign
+powershell -ExecutionPolicy Bypass -File scripts\live_demo.ps1 stop     # stop + remove containers (chain kept)
+```
+(WSL / macOS: `scripts/live_demo.sh up|attack|stop`.)
+
+Open http://localhost:8501, then **Live demo → Live chain**. Runbook, design,
+results and a presentation script: [`docs/LIVE_DEMO.md`](docs/LIVE_DEMO.md).
+
 ## Package layout
 
 All paths are relative to this repository root (`ICT3214-SA-2/`):

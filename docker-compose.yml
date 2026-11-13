@@ -29,3 +29,103 @@ services:
     depends_on:
       demo:
         condition: service_completed_successfully
+
+  # ------------------------------------------------------------------------ #
+  # LIVE DEMO (profile "live"): a local Bitcoin regtest chain + simulator +
+  # real-time monitor. Not started by a plain `docker compose up`.
+  #
+  #   docker compose --profile live up -d --build
+  #   docker compose exec simulator python scripts/chain_ctl.py attack
+  #
+  # Dashboard "Live chain" page: http://localhost:8501/live-chain
+  # Optional block explorer:     add `--profile explorer` -> http://localhost:3002
+  # See docs/LIVE_DEMO.md. Regtest only: no real coins, credentials are
+  # demo-only and every port is bound to 127.0.0.1.
+  # ------------------------------------------------------------------------ #
+  bitcoind:
+    profiles: ["live"]
+    image: bitcoin/bitcoin:29.5
+    command:
+      - -regtest=1
+      - -server=1
+      - -txindex=1
+      - -printtoconsole=1
+      - -fallbackfee=0.0002
+      - -rpcbind=0.0.0.0
+      - -rpcport=18443
+      - -rpcallowip=0.0.0.0/0
+      - -rpcuser=bfp
+      - -rpcpassword=bfp-regtest-only
+      - -rpcworkqueue=64
+    ports:
+      - "127.0.0.1:18443:18443"
+    volumes:
+      - bitcoind-data:/home/bitcoin/.bitcoin
+    healthcheck:
+      test: ["CMD", "bitcoin-cli", "-regtest", "-rpcport=18443", "-rpcuser=bfp",
+             "-rpcpassword=bfp-regtest-only", "getblockchaininfo"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # Optional block explorer (opt-in: `--profile live --profile explorer`).
+  # Built from the btc-rpc-explorer v3.5.1 tag on GitHub, so it is not part of
+  # the default live stack. Set BFP_EXPLORER_URL=http://localhost:3002 on the
+  # monitor to get clickable transaction links in the dashboard.
+  explorer:
+    profiles: ["explorer"]
+    build: https://github.com/janoside/btc-rpc-explorer.git#v3.5.1
+    image: bfp-btc-rpc-explorer:3.5.1
+    environment:
+      BTCEXP_HOST: 0.0.0.0
+      BTCEXP_PORT: "3002"
+      BTCEXP_BITCOIND_HOST: bitcoind
+      BTCEXP_BITCOIND_PORT: "18443"
+      BTCEXP_BITCOIND_USER: bfp
+      BTCEXP_BITCOIND_PASS: bfp-regtest-only
+      BTCEXP_NO_RATES: "true"
+      BTCEXP_PRIVACY_MODE: "true"
+      BTCEXP_SLOW_DEVICE_MODE: "false"
+    ports:
+      - "127.0.0.1:3002:3002"
+    depends_on:
+      bitcoind:
+        condition: service_healthy
+
+  simulator:
+    profiles: ["live"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ict3214-sa-2:latest
+    command: python scripts/chain_simulate.py
+    environment:
+      PYTHONUNBUFFERED: "1"
+      BFP_RPC_URL: http://bfp:bfp-regtest-only@bitcoind:18443
+      BFP_BLOCK_INTERVAL: "5"     # seconds per block
+      BFP_ATTACK_AT: "8"          # first automatic campaign (0 = only on demand)
+      BFP_ATTACK_EVERY: "40"      # repeat every N blocks (0 = never)
+    volumes:
+      - ./artifacts:/app/artifacts
+    depends_on:
+      bitcoind:
+        condition: service_healthy
+
+  monitor:
+    profiles: ["live"]
+    image: ict3214-sa-2:latest
+    command: python scripts/chain_monitor.py --window 6 --threshold 0.5
+    environment:
+      PYTHONUNBUFFERED: "1"
+      BFP_RPC_URL: http://bfp:bfp-regtest-only@bitcoind:18443
+      BFP_EXPLORER_URL: ${BFP_EXPLORER_URL:-}   # e.g. http://localhost:3002 with the explorer profile
+    volumes:
+      - ./artifacts:/app/artifacts
+    depends_on:
+      bitcoind:
+        condition: service_healthy
+      simulator:
+        condition: service_started
+
+volumes:
+  bitcoind-data:
