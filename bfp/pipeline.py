@@ -14,7 +14,7 @@ hot path), matching Property 10.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import Mapping
+from typing import Mapping, Sequence
 
 import numpy as np
 
@@ -27,7 +27,7 @@ from bfp.contracts import (
     SplitAssignment,
 )
 
-__all__ = ["run_pipeline", "run_pipeline_on", "PipelineConfig"]
+__all__ = ["run_pipeline", "run_pipeline_on", "PipelineConfig", "load_tx_wallets"]
 
 
 @dataclass
@@ -73,6 +73,7 @@ def run_pipeline_on(
     cfg: PipelineConfig | None = None,
     address_index: AddressIndex | None = None,
     feed_context: Mapping | None = None,
+    node_wallets: Mapping[int, Sequence[str]] | None = None,
 ) -> list[ForensicReport]:
     """Run Detect -> Attribute -> Explain -> Report on an in-memory graph.
 
@@ -80,6 +81,11 @@ def run_pipeline_on(
     (score >= threshold) test node, up to `cfg.max_reports`. `feed_context`
     (`bfp.attribute.load_feed_context`) adds feed families/categories so actors
     get named and ATT&CK-mapped.
+
+    Wallets of a node: when `graph` is the *transaction* graph its node ids are
+    not wallet ids, so pass `node_wallets` (tx node id -> its input/output
+    addresses, e.g. from ``artifacts/wallet_tx_index.parquet``). Without it the
+    node ids are assumed to BE the address index's node ids (wallet graph).
     """
     from bfp.attribute import (
         ActorClustererImpl,
@@ -108,13 +114,21 @@ def run_pipeline_on(
     #    cluster into actors, map ATT&CK. Without an address index every
     #    flagged node is honestly "unattributed".
     exporter = StixExporterImpl(cfg.stix_timestamp)
-    wallet_of = _wallet_keys(graph, address_index)
+    if node_wallets is not None:
+        wallets_of = {int(n): sorted(set(node_wallets.get(int(n), ()))) for n in flagged}
+        # the index's node ids belong to another graph: no on-chain linking on `graph`
+        link_index = None
+    else:
+        wk = _wallet_keys(graph, address_index)
+        wallets_of = {int(n): [wk[int(n)]] for n in flagged if int(n) in wk}
+        link_index = address_index
     clusters = []
     if address_index is not None:
-        flagged_wallets = [wallet_of[int(n)] for n in flagged if int(n) in wallet_of]
+        flagged_wallets = sorted({w for ws in wallets_of.values() for w in ws})
         hits = FeedMatcherImpl().match(flagged_wallets, address_index)
-        clusterer = ActorClustererImpl(flagged=flagged_wallets, index=address_index,
-                                       context=feed_context)
+        clusterer = ActorClustererImpl(flagged=flagged_wallets, index=link_index,
+                                       context=feed_context,
+                                       link_on_graph=link_index is not None)
         mapper = AttackMapperImpl(feed_context)
         clusters = [replace(c, attack_techniques=mapper.map_techniques(c))
                     for c in clusterer.cluster(hits, graph)]
@@ -129,8 +143,8 @@ def run_pipeline_on(
     reports: list[ForensicReport] = []
     for n in flagged:
         n = int(n)
-        w = wallet_of.get(n)
-        attribution = (attribution_for([w], clusters) if w else
+        ws = wallets_of.get(n) or []
+        attribution = (attribution_for(ws, clusters) if ws else
                        Attribution(actor=None, label=None, attack_techniques=[], wallets=[]))
         explanation = explainer.explain(detector, graph, n)
         flow = tracer.trace(graph, n, max_hops=cfg.max_hops)
@@ -171,8 +185,31 @@ def _class_weights(graph: GraphArtifacts, split: SplitAssignment) -> np.ndarray:
 
 
 def _wallet_keys(graph: GraphArtifacts, index: AddressIndex | None) -> dict[int, str]:
-    """node_id -> canonical wallet key, from the address index if provided."""
+    """node_id -> canonical wallet key, from the address index if provided.
+
+    Only valid when `graph`'s node ids are the index's node ids (the wallet
+    graph). For the transaction graph use ``load_tx_wallets`` instead.
+    """
     if index is None:
         return {}
     return {int(nid): str(addr)
             for addr, nid in zip(index.canonical_address, index.node_id)}
+
+
+def load_tx_wallets(path: str, node_ids=None, direction: str | None = None) -> dict[int, list[str]]:
+    """Transaction node id -> its wallet addresses, from ``wallet_tx_index.parquet``
+    (columns ``node_id``, ``canonical_address``, ``direction`` in/out).
+
+    `node_ids` restricts the result (the index has ~1.3 M rows); `direction`
+    keeps only "in" (sending) or "out" (receiving) wallets.
+    """
+    import pandas as pd
+
+    df = pd.read_parquet(path, columns=["node_id", "canonical_address", "direction"])
+    if node_ids is not None:
+        df = df[df["node_id"].isin(np.asarray(list(node_ids), dtype=np.int64))]
+    if direction is not None:
+        df = df[df["direction"] == direction]
+    df = df.dropna(subset=["canonical_address"])
+    return {int(k): sorted(set(v)) for k, v in
+            df.groupby("node_id")["canonical_address"].agg(list).items()}

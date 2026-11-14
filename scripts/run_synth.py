@@ -26,7 +26,6 @@ Outputs ``artifacts/synth/validation_report.{json,md}`` and ``artifacts/synth/pl
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import sys
 import time

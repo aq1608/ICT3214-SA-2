@@ -33,7 +33,8 @@ imbalance = ["scikit-learn", "imbalanced-learn"]
 synth = ["sdv", "matplotlib"]   # CTGAN/TVAE (pulls torch) + validation plots
 attribution = ["stix2"]
 ui = ["streamlit"]
-dev = ["pytest", "hypothesis", "scikit-learn"]  # scikit-learn: runs Member 3 baseline tests in CI
+# scikit-learn: runs Member 3 baseline tests in CI; streamlit: headless dashboard page tests
+dev = ["pytest", "hypothesis", "scikit-learn", "streamlit"]
 # Convenience: everything needed to run the full pipeline.
 all = [
     "torch", "torch-geometric", "torch-geometric-temporal",

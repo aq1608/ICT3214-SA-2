@@ -93,31 +93,41 @@ every score breaks down into named contributions:
 
 Prerequisite: Docker Desktop. From the repo root (`ICT3214-SA-2/`).
 
-### One command (recommended)
-
-The control script builds and starts everything, including the block
-explorer. It waits until the dashboard is up and the first block has been
-scored, then opens the browser:
+### Start and stop (the script does only this)
 
 ```bash
-powershell -ExecutionPolicy Bypass -File scripts\live_demo.ps1 up
+powershell -ExecutionPolicy Bypass -File scripts\docker.ps1 start
+```
+```bash
+powershell -ExecutionPolicy Bypass -File scripts\docker.ps1 stop
 ```
 
 | Command | What it does |
 |---|---|
-| `scripts\live_demo.ps1 up` | Build and start bitcoind, simulator, monitor, dashboard and explorer; wait; open the browser |
-| `scripts\live_demo.ps1 attack` | Start a laundering campaign on the next block |
-| `scripts\live_demo.ps1 status` | Show the containers plus a one-line simulator and monitor status |
-| `scripts\live_demo.ps1 logs` | Follow the simulator and monitor logs (Ctrl+C to quit) |
-| `scripts\live_demo.ps1 stop` | Stop **and remove** the containers (chain data kept), so Docker shows nothing in use |
-| `scripts\live_demo.ps1 reset` | Also delete the regtest chain, so the next `up` starts fresh (asks to confirm; `-Yes` skips) |
+| `start` | Build and start everything: the **batch demo** (runs once in the background, ~5 min), the **dashboard**, the live chain (**bitcoind, simulator, monitor**, + **explorer**) and the **ops agent**. Waits for the dashboard, then opens the Demo control page |
+| `stop` | Stop **and remove** every container. The regtest chain is kept for the next start |
 
-Options for `up`:
-- `-NoExplorer` skips the GitHub-built explorer.
-- `-WithBatchDemo` runs the slow Elliptic batch demo first, which fills the other dashboard pages.
-- `-NoBrowser` doesn't open the browser.
+Options for `start`: `-NoExplorer` skips the GitHub-built explorer; `-NoBrowser` doesn't open the browser.
+On WSL or macOS: `scripts/docker.sh start|stop` (`--no-explorer`, `--no-browser`).
 
-On WSL or macOS, use `scripts/live_demo.sh` with the same commands; the options are `--no-explorer`, `--with-batch-demo` and `--yes`.
+### Everything else: the dashboard's Demo control page
+
+**http://localhost:8501/demo-control** (sidebar: Live demo → Demo control):
+
+| Control | What it does |
+|---|---|
+| **Start attack** | The simulator starts a laundering campaign on the next block (also on the Live chain page). Disabled while a campaign is running or the simulator is down |
+| **Components** | State of every container, plus the last block the simulator and monitor handled |
+| **Batch demo** | Running / finished / failed, with its log |
+| **Logs** | The last lines of each component's log, refreshed every 3 s; downloadable |
+| **Reset live chain** | Removes the live-chain containers, **deletes the regtest chain volume** and clears `artifacts/live/`. The dashboard and batch results stay. The next `start` begins a fresh chain. Asks for confirmation |
+
+How it works, safely: the dashboard has **no Docker access**. Its buttons only
+drop a request file (`artifacts/live/control/attack`, `artifacts/ops/request/reset`).
+A small `ops` sidecar (`scripts/ops_agent.sh`, the only container with the
+Docker socket) reports container status and logs to `artifacts/ops/` and runs
+the one fixed reset action. The dashboard is bound to `127.0.0.1`, so nobody
+else on the network can press Reset.
 
 ### By hand
 
@@ -128,7 +138,7 @@ docker compose --profile live up -d --build --no-deps bitcoind simulator monitor
 `--no-deps` starts the dashboard without re-running the slow batch `demo`
 service. Then:
 
-1. Open **http://localhost:8501** first, then click **Live demo → Live chain** in the sidebar. A direct deep link on the very first visit after a restart can show a harmless "Page not found" toast.
+1. Open **http://localhost:8501/live-chain** (or click **Live demo → Live chain** in the sidebar).
 2. The first campaign starts automatically at round 8 (about 40 s). Start one at any time with:
 
 ```bash
@@ -214,7 +224,7 @@ benchmarked detection results are still the Elliptic ones (Members 3/4).
 
 1. **(Before you start)** Run the stack and wait until the dashboard shows a few dozen blocks with **0 alerts**. That point alone shows licit traffic, including the exchange fan-out, isn't flagged.
 2. *"This is a real Bitcoin node mining a block every 5 seconds."* Point at the block height and the chain activity feed.
-3. Run `chain_ctl.py attack`. A **"Campaign in progress"** banner appears, then the ransom payment. *"The victim pays; Ransomwhere lists the address."*
+3. Press **Start attack** (top right of the Live chain page). A **"Campaign in progress"** banner appears, then the ransom payment. *"The victim pays; Ransomwhere lists the address."*
 4. Each block, a new peel hop turns orange. Open one hop: **unattributed** (no feed lists it), but the fund flow is **N hops downstream of DemoLocker**, and the bar chart explains *why* (`exposure`, `peel_chain`, `rapid_pass_through`).
 5. Select the ransom address: **attributed** to DemoLocker, ATT&CK **T1486/T1657**, **STIX 2.1** bundle. Expand the forensic report and download the STIX.
 6. Scroll to the **fund-flow graph**: ransom → peel chain → fan-out → mules → consolidation → exchange. *"This is where an exchange compliance team would freeze the deposit."*
@@ -229,7 +239,7 @@ Turn **Auto-refresh** off before scrolling, so the page doesn't jump while you t
 - **Rehearse on the presentation laptop** with Docker already pulled and built. The first build needs internet (PyTorch wheels and the bitcoind image). After that everything runs offline.
 - **Keep a screen recording** of one full campaign (about 1 minute) and the screenshots below in the slides.
 - If Docker fails, the batch demo (`scripts/demo.py`) and the other dashboard pages still work from precomputed artifacts.
-- To get a clean slate during rehearsal, run `docker compose --profile live down -v` and then start the stack again. The chain re-bootstraps in about 10 s.
+- To get a clean slate during rehearsal, press **Reset live chain** on the Demo control page, then run the start script again. The new chain bootstraps in about 30 s.
 
 | | |
 |---|---|

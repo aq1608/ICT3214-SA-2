@@ -127,7 +127,18 @@ def compare_models(
         det.model_id = model_id
         det.fit(graph, split, class_weights=class_weights)
         val_auprc = _auprc(y_val, det.score(val_ids)) if val_ids.size else None
-        result = evaluator.evaluate(y_test, det.score(test_ids), model_id=model_id)
+        test_scores = det.score(test_ids)
+        result = evaluator.evaluate(y_test, test_scores, model_id=model_id)
+        if results_dir and test_ids.size:
+            # full PR curve + confusion matrix for the dashboard (never fatal)
+            try:
+                from bfp.eval.curves import pr_curve_summary, save_curve
+
+                save_curve(pr_curve_summary(y_test, test_scores, float(det.threshold),
+                                            model_id=model_id), results_dir)
+            except Exception as exc:  # noqa: BLE001
+                if verbose:
+                    print(f"  (no PR curve for {model_id}: {exc})")
         f1 = best_f1_over_thresholds(result)
         table[model_id] = {
             "val_auprc": val_auprc,

@@ -171,6 +171,7 @@ class LiveMonitor:
     def _investigate(self) -> tuple[list[dict], dict]:
         from bfp.attribute import (ActorClustererImpl, AttackMapperImpl, FeedMatcherImpl,
                                    StixExporterImpl, attribution_for, build_feed_context)
+        from bfp.contracts import Attribution
         from bfp.explain import FundFlowTracerImpl, ForensicReporterImpl
 
         g = self.graph
@@ -263,7 +264,45 @@ class LiveMonitor:
                 "precision": round(tp / (tp + fp), 3) if tp + fp else None,
                 "recall": round(tp / (tp + fn), 3) if tp + fn else None,
                 "mean_blocks_to_detect": round(float(np.mean(delays)), 2) if delays else None,
-                "missed_roles": sorted({roles[a] for a in illicit - flagged})}
+                "missed_roles": sorted({roles[a] for a in illicit - flagged}),
+                "by_role": self._by_role(roles, flagged)}
+
+    def _by_role(self, roles: dict[str, str], flagged: set[str]) -> dict:
+        """Per laundering stage: how many addresses are on chain and how many were
+        flagged. Peel hops are pooled ("peel_hop_3" -> "peel_hop")."""
+        out: dict[str, dict] = {}
+        for a, r in roles.items():
+            if a not in self.graph.id_of:
+                continue
+            key = "peel_hop" if r.startswith("peel_hop") else r
+            d = out.setdefault(key, {"total": 0, "flagged": 0,
+                                     "illicit": key not in NON_ILLICIT_ROLES})
+            d["total"] += 1
+            d["flagged"] += int(a in flagged)
+        return dict(sorted(out.items()))
+
+    def _write_dataset(self, roles: dict[str, str]) -> None:
+        """Export the run as a labelled dataset: one row per address (with its
+        ground-truth role and the monitor's verdict) and one row per payment."""
+        g = self.graph
+        rows = []
+        for nid in range(g.num_nodes):
+            addr = g.addresses[nid]
+            role = roles.get(addr)
+            al = self.alerts.get(nid)
+            rows.append({
+                "address": addr, "first_seen_height": g.first_height(nid),
+                "n_tx": len(g.txids(nid)), "role": role or "normal",
+                "illicit": int(role is not None and role not in NON_ILLICIT_ROLES),
+                "cti_listed": int(addr in g.listed),
+                "taint_hops": "" if g.taint_hops(nid) == NO_TAINT else g.taint_hops(nid),
+                "flagged": int(al is not None),
+                "max_score": al["max_score"] if al else "",
+                "first_alert_height": al["first_alert_height"] if al else ""})
+        _write_csv(self._path("dataset_addresses.csv"), rows)
+        _write_csv(self._path("dataset_payments.csv"), [
+            {"src": g.addresses[a], "dst": g.addresses[b], "btc": round(v / 1e8, 8),
+             "n_tx": n, "last_txid": t} for a, b, v, n, t in g.edge_list()])
 
     def _graph_view(self, alerts: list[dict], limit: int = 120) -> dict:
         g = self.graph
@@ -290,6 +329,7 @@ class LiveMonitor:
         write_json(self._path("alerts.json"), alerts)
         write_json(self._path("graph.json"), self._graph_view(alerts))
         write_json(self._path("timeline.json"), self.timeline)
+        self._write_dataset(roles)
         if bundle:
             write_json(self._path("stix.json"), bundle)
         lat = [t["latency_ms"] for t in self.timeline]
@@ -318,6 +358,28 @@ class LiveMonitor:
                 self.log(f"[monitor] poll failed: {exc}")
                 time.sleep(2)
             time.sleep(self.poll_s)
+
+
+def _write_csv(path: str, rows: list[dict]) -> None:
+    """Write a CSV atomically (temp file + replace), like write_json."""
+    import csv
+    import tempfile
+
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path) or ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
+            if rows:
+                w = csv.DictWriter(fh, fieldnames=list(rows[0]))
+                w.writeheader()
+                w.writerows(rows)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def _feature_names():

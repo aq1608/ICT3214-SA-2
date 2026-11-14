@@ -16,7 +16,7 @@ from bfp.dashboard.app import PAGES
 def test_page_registry_complete():
     expected = {"Overview", "Model comparison", "Live stream", "Entity investigation",
                 "Fund-flow / explanation", "Synthetic-data validation", "Downloads",
-                "Live chain"}
+                "Live chain", "Wallets", "Reproduce", "Demo control"}
     assert set(PAGES) == expected
     assert all(callable(fn) for fn in PAGES.values())
 
@@ -212,3 +212,234 @@ def test_live_neighbourhood_limits_graph_to_picked_alert():
     assert pages.live_neighbourhood(g, "missing", 2) == set()
     dot = pages.live_graph_dot(g, selected="a2", only={1, 2, 3})
     assert "n1 -> n2" in dot and "n4" not in dot and "fontsize=14" in dot
+
+
+# --------------------------------------------------------------------------- #
+# helpers added for the second round of dashboard improvements
+# --------------------------------------------------------------------------- #
+def test_method_names_and_pass_marks():
+    assert pages.method_name("digress") == "DiGress"
+    assert pages.method_name("graphsmote") == "GraphSMOTE"
+    assert pages.method_name("other") == "other"
+    assert pages.pass_mark(True) == "✅ pass"
+    assert pages.pass_mark(False) == "❌ fail"
+    assert pages.pass_mark(None) == "—"   # not applicable is distinct from fail
+
+
+def test_staleness_seconds():
+    from datetime import datetime, timezone
+
+    now = datetime(2026, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+    assert pages.staleness_s("2026-01-01T11:59:00+00:00", now) == 60.0
+    assert pages.staleness_s("2026-01-01T11:00:00Z", now) == 3600.0
+    assert pages.staleness_s(None, now) is None
+    assert pages.staleness_s("not a date", now) is None
+    assert pages._ago(30) == "30 s" and pages._ago(600) == "10 min"
+
+
+def test_entity_rows_flatten_reports():
+    rows = pages.entity_rows([
+        {"node_id": 7, "risk_score": 0.9, "time_step": 35, "actor": None,
+         "wallets_in": ["1aaa"], "wallets_out": ["1bbb", "1ccc"], "explainer": "SubgraphX",
+         "fidelity": 0.8, "fund_flow_paths": [[7, 8]]},
+        {"node_id": 9, "risk_score": 0.6, "actor": "Locky"}])
+    assert rows[0]["attribution"] == "unattributed" and rows[0]["money trail"] == "yes"
+    assert rows[0]["wallets"] == "1 in → 2 out"
+    assert rows[1]["attribution"] == "Locky" and rows[1]["money trail"] == "no"
+    assert rows[1]["wallets"] == "-"
+
+
+def test_pr_curve_summary_and_loader(tmp_path):
+    import numpy as np
+    import pytest
+
+    pytest.importorskip("sklearn")
+    from bfp.eval.curves import pr_curve_summary, save_curve
+
+    y = np.array([0, 0, 1, 1, 0, 1, -1])
+    s = np.array([0.1, 0.4, 0.35, 0.8, 0.2, 0.9, 0.5])
+    c = pr_curve_summary(y, s, threshold=0.5, model_id="m")
+    assert c["n"] == 6 and c["positives"] == 3          # the unlabelled row is dropped
+    assert c["confusion"] == {"tp": 2, "fp": 0, "fn": 1, "tn": 3}
+    assert len(c["precision"]) == len(c["recall"]) and 0 < c["auprc"] <= 1
+    save_curve(c, str(tmp_path))
+    assert set(pages.load_curves(str(tmp_path))) == {"m"}
+    with pytest.raises(ValueError):
+        pr_curve_summary([1, 1], [0.2, 0.3])
+
+
+# --------------------------------------------------------------------------- #
+# headless page rendering (Streamlit AppTest): every page must render without
+# raising, both with no artifacts at all and with the repository's artifacts
+# --------------------------------------------------------------------------- #
+_PAGE_FUNCS = ["overview", "model_comparison", "live_stream", "entity_investigation",
+               "fund_flow_view", "synthetic_validation", "downloads", "live_chain",
+               "wallets", "reproduce", "demo_control"]
+
+
+def _render(fn: str):
+    import pytest
+
+    pytest.importorskip("streamlit")
+    from streamlit.testing.v1 import AppTest
+
+    at = AppTest.from_string(f"from bfp.dashboard import pages\npages.{fn}()\n",
+                             default_timeout=60)
+    at.session_state["live_auto"] = False      # Live chain: no 3 s auto-refresh loop in tests
+    at.session_state["ctl_auto"] = False       # Demo control: same
+    at.run()
+    return at
+
+
+def test_every_page_renders_without_artifacts(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)                # artifact paths are relative: nothing exists
+    for fn in _PAGE_FUNCS:
+        at = _render(fn)
+        assert not at.exception, f"{fn}: {at.exception}"
+        text = " ".join(e.value for e in [*at.info, *at.warning])
+        if fn != "reproduce":       # Reproduce always renders (commands + diagram)
+            assert "unavailable" in text.lower() or "no artifacts" in text.lower(), fn
+
+
+def test_every_page_renders_with_repo_artifacts(monkeypatch):
+    import pytest
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if not os.path.isdir(os.path.join(root, "artifacts", "results")):
+        pytest.skip("no artifacts/results in this checkout")
+    monkeypatch.chdir(root)
+    for fn in _PAGE_FUNCS:
+        at = _render(fn)
+        assert not at.exception, f"{fn}: {at.exception}"
+
+
+def test_serve_selects_navigation_strategy():
+    import pytest
+
+    pytest.importorskip("streamlit")
+    from streamlit.runtime.pages_manager import PagesManager, PagesStrategyV1, PagesStrategyV2
+
+    from bfp.dashboard import serve
+
+    old = PagesManager.DefaultStrategy
+    try:
+        PagesManager.DefaultStrategy = PagesStrategyV1
+        serve._prefer_navigation_strategy()
+        assert PagesManager.DefaultStrategy is PagesStrategyV2
+    finally:
+        PagesManager.DefaultStrategy = old
+
+
+def test_select_winner_never_uses_test_scores_when_validation_exists():
+    results = {"a": {"auprc": 0.9, "val_auprc": 0.5},     # best on TEST
+               "b": {"auprc": 0.7, "val_auprc": 0.8}}     # best on VALIDATION
+    mid, _, how = pages.select_winner(results, winner={})
+    assert mid == "b" and "validation" in how
+    mid, _, how = pages.select_winner(results, winner={"model_id": "a",
+                                                       "selected_on": "val_auprc"})
+    assert mid == "a" and how == "selected on validation AUPRC"   # winner.json wins
+    mid, _, how = pages.select_winner({"a": {"auprc": 0.9}, "b": {"auprc": 0.7}}, winner={})
+    assert mid == "a" and "test" in how                              # last resort, labelled
+    assert pages.select_winner({}, winner={}) is None
+
+
+def test_augmentation_table_deltas():
+    real = {"rf": {"auprc": 0.70, "val_auprc": 0.9}}
+    aug = {"graphsmote": {"rf": {"auprc": 0.75, "val_auprc": 0.91}}, "digress": {}}
+    rows = pages.augmentation_table(real, aug)
+    assert [r["training data"] for r in rows] == ["real only", "+ GraphSMOTE"]
+    assert abs(rows[1]["Δ test AUPRC"] - 0.05) < 1e-9 and rows[0]["Δ test AUPRC"] == 0.0
+
+
+def test_load_augmented_results(tmp_path):
+    d = tmp_path / "graphsmote"
+    d.mkdir()
+    (d / "random_forest.json").write_text(json.dumps({"model_id": "random_forest", "auprc": 0.8}))
+    (tmp_path / "empty").mkdir()
+    got = pages.load_augmented_results(str(tmp_path))
+    assert set(got) == {"graphsmote"} and got["graphsmote"]["random_forest"]["auprc"] == 0.8
+
+
+def test_wallet_flag_stats():
+    import numpy as np
+
+    s = np.array([0.9, 0.6, 0.2, 0.1, 0.7])
+    y = np.array([1, 0, 0, -1, 1])
+    st = pages.wallet_flag_stats(s, y)
+    assert st["flagged"] == 3 and abs(st["flag_rate"] - 0.6) < 1e-9
+    assert st["illicit_flag_rate"] == 1.0 and st["licit_flag_rate"] == 0.5
+
+
+def test_live_stage_rows_ordered_by_campaign():
+    rows = pages.live_stage_rows({
+        "mule": {"total": 4, "flagged": 4, "illicit": True},
+        "ransom_address": {"total": 1, "flagged": 1, "illicit": True},
+        "consolidation": {"total": 2, "flagged": 1, "illicit": True},
+        "exchange_deposit_receiving_illicit": {"total": 1, "flagged": 0, "illicit": False}})
+    assert [r["stage"][0] for r in rows] == ["1", "3", "4", "5"]
+    assert rows[2]["caught"] == 0.5 and rows[3]["counts as attacker"] == "no"
+
+
+def test_manifest_rows():
+    rows = pages.manifest_rows({"feeds\\sdn.xml": {"bytes": 2_500_000, "sha256": "abcdef0123456789",
+                                                    "fetched_utc": "2026-11-05T04:39:46+00:00"}})
+    assert rows == [{"source": "feeds", "file": "sdn.xml", "size (MB)": 2.5,
+                     "fetched (UTC)": "2026-11-05 04:39", "sha256": "abcdef012345…"}]
+
+
+# --------------------------------------------------------------------------- #
+# Demo control page (ops agent outputs + request files)
+# --------------------------------------------------------------------------- #
+_CONTAINERS = "\n".join([
+    '{"name": "p-demo-1", "service": "demo", "state": "exited", "status": "Exited (0) 2 minutes ago"}',
+    '{"name": "p-monitor-1", "service": "monitor", "state": "running", "status": "Up 5 minutes"}',
+    'not json',
+    '{"name": "p-bitcoind-1", "service": "bitcoind", "state": "running", "status": "Up 5 minutes (healthy)"}',
+])
+
+
+def test_parse_containers_and_demo_status():
+    cs = pages.parse_containers(_CONTAINERS)
+    assert [c["service"] for c in cs] == ["demo", "monitor", "bitcoind"]   # bad line skipped
+    assert pages.batch_demo_status(cs)[0] == "done"
+    assert pages.batch_demo_status([{"service": "demo", "state": "running", "status": "Up"}])[0] \
+        == "running"
+    assert pages.batch_demo_status([{"service": "demo", "state": "exited",
+                                     "status": "Exited (1) 1 minute ago"}])[0] == "failed"
+    assert pages.batch_demo_status([])[0] == "not started"
+
+
+def test_component_rows_heartbeats():
+    from datetime import datetime, timezone
+
+    now = datetime(2026, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+    rows = pages.component_rows(pages.parse_containers(_CONTAINERS),
+                                {"updated": "2026-01-01T11:59:55+00:00", "height": 42},
+                                {"updated": "2026-01-01T11:00:00+00:00", "height": 40}, now)
+    by = {r["component"]: r for r in rows}
+    assert by["Batch demo"]["state"] == "finished"
+    assert by["Monitor"]["last activity"] == "block 42 · 5 s ago"
+    assert by["Simulator"]["last activity"].endswith("(stale)")
+    assert by["Simulator"]["state"] == "not created"
+    assert "Block explorer" not in by                        # optional, not created
+
+
+def test_request_files_and_load_ops(tmp_path):
+    ok, err = pages.request_attack(str(tmp_path / "live"))
+    assert ok and (tmp_path / "live" / "control" / "attack").exists()
+    ok, err = pages.request_reset(str(tmp_path / "ops"))
+    assert ok and (tmp_path / "ops" / "request" / "reset").exists()
+    (tmp_path / "ops" / "logs").mkdir()
+    (tmp_path / "ops" / "logs" / "monitor.log").write_text("line1\nline2\n")
+    (tmp_path / "ops" / "containers.jsonl").write_text(_CONTAINERS)
+    (tmp_path / "ops" / "agent.json").write_text('{"updated": "2026-01-01T00:00:00+00:00"}')
+    got = pages.load_ops(str(tmp_path / "ops"))
+    assert len(got["containers"]) == 3 and got["logs"]["monitor"] == "line1\nline2\n"
+    assert got["agent"]["updated"].startswith("2026") and got["last_action"] is None
+
+
+def test_request_reports_unwritable_folder(tmp_path):
+    blocker = tmp_path / "file"
+    blocker.write_text("x")                                # a FILE where a folder should be
+    ok, err = pages.request_reset(str(blocker))
+    assert not ok and "start script" in err

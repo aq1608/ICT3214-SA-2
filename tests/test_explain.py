@@ -77,7 +77,6 @@ def test_report_verdict_and_sections():
 
 
 def test_report_unattributed_and_missing_sections():
-    g = _chain_graph(6)
     attr = Attribution(actor=None, label=None, attack_techniques=[], wallets=[])
     rep = ForensicReporterImpl(risk_scores={4: 0.1}, threshold=0.5).render(4, attr, None, [])
     assert rep.verdict == "LICIT"

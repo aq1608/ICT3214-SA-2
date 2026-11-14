@@ -144,3 +144,17 @@ def test_monitor_investigation_end_to_end(tmp_path):
     assert state["metrics"]["true_positives"] >= 4
     assert state["metrics"]["false_positives"] == 0
     assert np.isfinite(state["edges"])
+    # per-stage counts + labelled dataset export
+    by_role = state["metrics"]["by_role"]
+    assert by_role["ransom_address"] == {"total": 1, "flagged": 1, "illicit": True}
+    assert by_role["peel_hop"]["total"] == len(path) - 1
+    import csv
+    with open(tmp_path / "dataset_addresses.csv", encoding="utf-8") as fh:
+        rows = list(csv.DictReader(fh))
+    assert len(rows) == g.num_nodes
+    ransom = next(r for r in rows if r["address"] == path[0])
+    assert ransom["role"] == "ransom_address" and ransom["illicit"] == "1"
+    assert ransom["cti_listed"] == "1" and ransom["flagged"] == "1"
+    assert any(r["role"] == "normal" and r["illicit"] == "0" for r in rows)
+    with open(tmp_path / "dataset_payments.csv", encoding="utf-8") as fh:
+        assert sum(1 for _ in csv.DictReader(fh)) == g.num_edges

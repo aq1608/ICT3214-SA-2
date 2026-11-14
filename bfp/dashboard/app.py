@@ -22,6 +22,9 @@ PAGES = {
     "Synthetic-data validation": pages.synthetic_validation,
     "Downloads": pages.downloads,
     "Live chain": pages.live_chain,
+    "Wallets": pages.wallets,
+    "Reproduce": pages.reproduce,
+    "Demo control": pages.demo_control,
 }
 
 ICONS = {
@@ -33,15 +36,19 @@ ICONS = {
     "Synthetic-data validation": ":material/science:",
     "Downloads": ":material/download:",
     "Live chain": ":material/currency_bitcoin:",
+    "Wallets": ":material/account_balance_wallet:",
+    "Reproduce": ":material/replay:",
+    "Demo control": ":material/settings_remote:",
 }
 
 
 # sidebar grouping (every PAGES label appears exactly once)
 SECTIONS = {
     "Detect": ["Overview", "Model comparison", "Live stream"],
-    "Attribute & explain": ["Entity investigation", "Fund-flow / explanation", "Downloads"],
-    "Data": ["Synthetic-data validation"],
-    "Live demo": ["Live chain"],
+    "Attribute & explain": ["Entity investigation", "Fund-flow / explanation", "Wallets",
+                            "Downloads"],
+    "Data": ["Synthetic-data validation", "Reproduce"],
+    "Live demo": ["Live chain", "Demo control"],
 }
 
 

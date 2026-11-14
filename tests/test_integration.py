@@ -66,3 +66,43 @@ def test_cross_model_parity_single_evaluator(mock_training_graph, mock_split):
     # every model produced a comparable AUPRC in [0,1] via the same evaluator
     assert all(0.0 <= r.auprc <= 1.0 for r in results.values())
     assert set(results) == {"random_forest", "graphsage"}
+
+def test_tx_graph_uses_node_wallets_not_index_node_ids(mock_training_graph, mock_split):
+    """Transaction graph: a node's wallets come from `node_wallets`, never from
+    the address index's node ids (those belong to the wallet graph)."""
+    n = mock_training_graph.num_nodes
+    # wallet-graph index whose node ids COLLIDE with tx ids but mean other wallets
+    addrs = np.array([f"unrelated{i}" for i in range(n)] + ["feedwallet"], dtype=object)
+    feed = np.array([None] * n + ["ofac"], dtype=object)
+    index = AddressIndex(canonical_address=addrs,
+                         node_id=np.arange(n + 1, dtype=np.int64), feed_key=feed)
+    det = RandomForestDetector()
+    det.fit(mock_training_graph, mock_split)
+    cfg = PipelineConfig(max_reports=len(mock_split.test_nodes))
+    flagged = run_pipeline_on(mock_training_graph, mock_split, det, cfg)
+    if not flagged:
+        import pytest
+        pytest.skip("mock detector flagged nothing")
+    test0 = flagged[0].node_id          # a node the detector really flags
+    reports = run_pipeline_on(mock_training_graph, mock_split, det, cfg, address_index=index,
+                              node_wallets={test0: ["feedwallet"]})
+    by_node = {r.node_id: r for r in reports}
+    assert by_node[test0].attribution.label is not None          # its real wallet is listed
+    for r in reports:
+        assert not any(w.startswith("unrelated") for w in r.attribution.wallets)
+
+
+def test_load_tx_wallets_groups_by_direction(tmp_path):
+    import pandas as pd
+    import pytest
+
+    pytest.importorskip("pyarrow")
+    from bfp.pipeline import load_tx_wallets
+
+    p = tmp_path / "wallet_tx_index.parquet"
+    pd.DataFrame({"address": ["a", "b", "c", "a"], "node_id": [1, 1, 1, 2],
+                  "direction": ["in", "out", "out", "in"],
+                  "canonical_address": ["a", "b", "c", "a"]}).to_parquet(p)
+    assert load_tx_wallets(str(p)) == {1: ["a", "b", "c"], 2: ["a"]}
+    assert load_tx_wallets(str(p), direction="out") == {1: ["b", "c"]}
+    assert load_tx_wallets(str(p), node_ids=[2]) == {2: ["a"]}

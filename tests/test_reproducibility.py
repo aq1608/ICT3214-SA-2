@@ -53,19 +53,26 @@ def test_committed_graph_matches_recorded_fingerprint():
 
 
 @pytest.mark.slow
-def test_demo_outputs_byte_identical_across_runs():
-    """Two seeded demo runs produce byte-identical report / summary / stix."""
+def test_demo_outputs_byte_identical_across_runs(tmp_path):
+    """Two seeded demo runs produce byte-identical report / summary / stix.
+
+    Outputs go to temporary folders (``--out``) so the test never overwrites the
+    real ``artifacts/reports`` the dashboard shows."""
     if not _have_graph():
         pytest.skip("real graph artifacts not present")
 
-    def run_once():
+    def run_once(out):
         subprocess.run(
-            [sys.executable, "scripts/demo.py", "--seed", "42", "--max-reports", "10"],
+            [sys.executable, "scripts/demo.py", "--seed", "42", "--max-reports", "10",
+             "--out", str(out)],
             cwd=_ROOT, check=True, capture_output=True, text=True)
-        return {f: _sha(os.path.join(_REPORTS, f))
+        return {f: _sha(os.path.join(str(out), "reports", f))
                 for f in ("report.md", "summary.json", "stix.json")}
 
-    first = run_once()
-    second = run_once()
+    before = {f: _sha(os.path.join(_REPORTS, f)) for f in ("report.md", "summary.json")}
+    first = run_once(tmp_path / "run1")
+    second = run_once(tmp_path / "run2")
+    after = {f: _sha(os.path.join(_REPORTS, f)) for f in ("report.md", "summary.json")}
+    assert before == after, "the test must not touch the real artifacts/reports"
     assert first == second, f"demo outputs differ across seeded runs: {first} vs {second}"
     assert first["summary.json"] is not None  # something was actually produced

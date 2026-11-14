@@ -1,10 +1,16 @@
-# One command runs the whole thing:
+# Start / stop everything (batch demo + dashboard + live chain + ops agent):
 #
-#   docker compose up --build
+#   powershell -ExecutionPolicy Bypass -File scripts\docker.ps1 start
+#   powershell -ExecutionPolicy Bypass -File scripts\docker.ps1 stop
+#   (WSL / macOS: scripts/docker.sh start|stop)
 #
-# `demo` builds the image, runs the pipeline once (writes artifacts/reports/),
-# then exits; `dashboard` waits for the demo to finish and serves the results on
-# http://localhost:8501. Both use the same image (built once by `demo`).
+# Everything else - starting an attack, watching status + logs, resetting the
+# chain - is done from the dashboard's "Demo control" page.
+#
+# `demo` builds the image and runs the batch pipeline once in the background
+# (writes artifacts/reports/, ~5 min); `dashboard` starts immediately and shows
+# the demo's progress. Both use the same image (built once by `demo`).
+# A plain `docker compose up --build` still works (batch demo + dashboard + ops).
 services:
   demo:
     build:
@@ -17,18 +23,38 @@ services:
 
   dashboard:
     image: ict3214-sa-2:latest        # reuse the image `demo` built (no rebuild)
+    # serve = `streamlit run bfp/dashboard/app.py` + a fix for the first-visit
+    # "Page not found" dialog on deep links (see bfp/dashboard/serve.py)
     command: >
-      streamlit run bfp/dashboard/app.py
+      python -m bfp.dashboard.serve
       --server.port=8501 --server.address=0.0.0.0
       --browser.serverAddress=localhost
       --server.headless=true --browser.gatherUsageStats=false
     ports:
-      - "8501:8501"
+      - "127.0.0.1:8501:8501"          # local only: the page has a Reset button
     volumes:
       - ./artifacts:/app/artifacts:ro  # read what the demo produced
-    depends_on:
-      demo:
-        condition: service_completed_successfully
+      # the only writable paths: the two "request" folders the buttons write to
+      - ./artifacts/live/control:/app/artifacts/live/control   # Start attack
+      - ./artifacts/ops/request:/app/artifacts/ops/request     # Reset chain
+    # no depends_on: the dashboard starts at once and shows the batch demo's
+    # progress on the Demo control page instead of waiting ~5 min for it
+
+  # Operations agent: the ONLY container with Docker access (the socket mount
+  # below). It reports container status + logs to artifacts/ops/ for the dashboard
+  # and performs the one fixed action "reset the live chain" when the dashboard
+  # asks (see scripts/ops_agent.sh). Uses the project image, which includes the
+  # Docker command-line client (Dockerfile step 2b); no extra image is needed.
+  ops:
+    image: ict3214-sa-2:latest
+    # strip CRs so the script also runs from a Windows (CRLF) checkout
+    command: ["sh", "-c", "sed 's/\\r$$//' /ops_agent.sh > /tmp/agent.sh && exec sh /tmp/agent.sh"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./scripts/ops_agent.sh:/ops_agent.sh:ro
+      - ./artifacts/ops:/ops
+      - ./artifacts/live:/live
+    restart: unless-stopped
 
   # ------------------------------------------------------------------------ #
   # LIVE DEMO (profile "live"): a local Bitcoin regtest chain + simulator +

@@ -65,14 +65,17 @@ existing scorer, attribution, STIX, fund-flow and report stages, shown on the
 dashboard's **Live chain** page. No real funds; the CTI entry is simulated.
 
 ```bash
-powershell -ExecutionPolicy Bypass -File scripts\live_demo.ps1 up       # build, start, wait, open browser
-powershell -ExecutionPolicy Bypass -File scripts\live_demo.ps1 attack   # trigger a campaign
-powershell -ExecutionPolicy Bypass -File scripts\live_demo.ps1 stop     # stop + remove containers (chain kept)
+powershell -ExecutionPolicy Bypass -File scripts\docker.ps1 start   # batch demo + dashboard + live chain
+powershell -ExecutionPolicy Bypass -File scripts\docker.ps1 stop    # stop + remove containers (chain kept)
 ```
-(WSL / macOS: `scripts/live_demo.sh up|attack|stop`.)
+(WSL / macOS: `scripts/docker.sh start|stop`.)
 
-Open http://localhost:8501, then **Live demo → Live chain**. Runbook, design,
-results and a presentation script: [`docs/LIVE_DEMO.md`](docs/LIVE_DEMO.md).
+`start` opens **http://localhost:8501/demo-control**: buttons to **Start attack** and
+**Reset live chain** (deletes the chain; the next start begins a fresh one),
+plus the status and logs of every component. The batch demo runs once in the
+background (~5 min); its progress shows there too. Watch an attack on
+**Live demo → Live chain**. Runbook, design, results and a presentation script:
+[`docs/LIVE_DEMO.md`](docs/LIVE_DEMO.md).
 
 ## Package layout
 
