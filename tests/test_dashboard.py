@@ -317,9 +317,16 @@ def test_serve_selects_navigation_strategy():
     import pytest
 
     pytest.importorskip("streamlit")
-    from streamlit.runtime.pages_manager import PagesManager, PagesStrategyV1, PagesStrategyV2
-
     from bfp.dashboard import serve
+
+    try:  # Streamlit 1.40.x (the version the Docker image pins)
+        from streamlit.runtime.pages_manager import (PagesManager, PagesStrategyV1,
+                                                     PagesStrategyV2)
+    except ImportError:
+        # newer Streamlit dropped the legacy pages/ strategy, so there is nothing
+        # to select; the helper must then be a harmless no-op
+        serve._prefer_navigation_strategy()
+        return
 
     old = PagesManager.DefaultStrategy
     try:

@@ -32,13 +32,13 @@ temporal = ["torch-geometric-temporal"]
 imbalance = ["scikit-learn", "imbalanced-learn"]
 synth = ["sdv", "matplotlib"]   # CTGAN/TVAE (pulls torch) + validation plots
 attribution = ["stix2"]
-ui = ["streamlit"]
-# scikit-learn: runs Member 3 baseline tests in CI; streamlit: headless dashboard page tests
-dev = ["pytest", "hypothesis", "scikit-learn", "streamlit"]
+ui = ["streamlit==1.40.2"]   # same pin as requirements.lock (the Docker image)
+# scikit-learn: runs Member 3 baseline tests in CI; streamlit: headless dashboard page tests, pinned to the image's version
+dev = ["pytest", "hypothesis", "scikit-learn", "streamlit==1.40.2"]
 # Convenience: everything needed to run the full pipeline.
 all = [
     "torch", "torch-geometric", "torch-geometric-temporal",
-    "scikit-learn", "imbalanced-learn", "sdv", "matplotlib", "stix2", "streamlit",
+    "scikit-learn", "imbalanced-learn", "sdv", "matplotlib", "stix2", "streamlit==1.40.2",
 ]
 
 [project.scripts]
