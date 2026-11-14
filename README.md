@@ -56,6 +56,27 @@ docker compose up            # `demo` regenerates artifacts/, `dashboard` serves
 
 Keep the venv route above as well - markers may not have Docker.
 
+## Live demo: real-time detection on a local Bitcoin chain
+
+A Docker profile runs a private Bitcoin **regtest** node with simulated licit
+traffic and an on-demand ransomware laundering campaign (peel chain → fan-out →
+sweep → exchange cash-out). A monitor scores every block live through the
+existing scorer, attribution, STIX, fund-flow and report stages, shown on the
+dashboard's **Live chain** page. No real funds; the CTI entry is simulated.
+
+```bash
+powershell -ExecutionPolicy Bypass -File scripts\docker.ps1 start   # batch demo + dashboard + live chain
+powershell -ExecutionPolicy Bypass -File scripts\docker.ps1 stop    # stop + remove containers (chain kept)
+```
+(WSL / macOS: `scripts/docker.sh start|stop`.)
+
+`start` opens **http://localhost:8501/demo-control**: buttons to **Start attack** and
+**Reset live chain** (deletes the chain; the next start begins a fresh one),
+plus the status and logs of every component. The batch demo runs once in the
+background (~5 min); its progress shows there too. Watch an attack on
+**Live demo → Live chain**. Runbook, design, results and a presentation script:
+[`docs/LIVE_DEMO.md`](docs/LIVE_DEMO.md).
+
 ## Package layout
 
 All paths are relative to this repository root (`ICT3214-SA-2/`):
@@ -74,8 +95,10 @@ bfp/
   dashboard/   Member 6  - Streamlit app (app.py shell + pages.py: overview, model_comparison,
                            live_stream, entity_investigation, fund_flow_view,
                            synthetic_validation, downloads)
-configs/       default.yaml (seed, split cut points, address/synth/stream/explain settings)
-scripts/       demo.py (one-command reproducible demo), fetch_data.py (download datasets + feeds)
+configs/       default.yaml (seed, data, split cut points, address/synth/stream/explain settings)
+scripts/       demo.py (one-command reproducible demo), fetch_data.py (download datasets + feeds),
+               build_data.py (Member 1 rebuild), run_synth.py (Member 2 generate + validate)
+docs/          DATA.md (Member 1), SYNTH.md (Member 2), report/section_III_data.md
 artifacts/     generated outputs (graph/, splits/, checkpoints/, synth/, results/, reports/) - gitignored
 tests/         conftest fixtures + per-package property tests (skipped until implemented)
 Dockerfile, docker-compose.yml, requirements.lock   reproducible-run scaffolding
@@ -101,6 +124,8 @@ the **exact files to implement**, the **config keys** you own, and the
 - **Produces (artifacts):** `artifacts/graph/`, `artifacts/splits/`, `artifacts/address_index.parquet`
 - **Config keys you own:** `seed`, `split.t_train_end`, `split.t_val_end`, `address.strict_address_format`
 - **Un-skip test:** `tests/properties/test_data_properties.py`
+- **Run:** `python scripts/fetch_data.py` then `python scripts/build_data.py` (no data yet? `python -m bfp.data.mock --out data/mock`). Full docs, artifact layout and data dictionary: [`docs/DATA.md`](docs/DATA.md)
+- **Split changed to 29/34** (train 1-29, val 30-34, test 35-49) so the test set equals Weber et al.'s and illicit F1 is comparable with 0.796
 - **External data:** [Elliptic (Kaggle)](https://www.kaggle.com/datasets/ellipticco/elliptic-data-set) - [Elliptic++ (GitHub)](https://github.com/git-disl/EllipticPlusPlus) - [Elliptic2 (arXiv:2404.19109)](https://arxiv.org/abs/2404.19109)
 
 ### Member 2 - `bfp.synth` (synthetic data; after Member 1)
@@ -113,6 +138,7 @@ the **exact files to implement**, the **config keys** you own, and the
 - **Produces (artifacts):** `artifacts/synth/` (augmented sets with provenance flags), a validation report (MMD/Wasserstein tables)
 - **Config keys you own:** `synth.mmd_max`, `synth.wasserstein_max`
 - **Un-skip test:** `tests/properties/test_synth_properties.py`
+- **Run:** `pip install -e .[synth]` then `python scripts/run_synth.py`; Members 3/4 load `artifacts/synth/<method>/graph` + `splits`. Docs: [`docs/SYNTH.md`](docs/SYNTH.md); report draft: [`docs/report/section_III_data.md`](docs/report/section_III_data.md)
 - **External libraries/sources:** [imbalanced-learn SMOTE](https://imbalanced-learn.org) - [SDV CTGAN/TVAE](https://docs.sdv.dev) - [GraphSMOTE (arXiv:2103.08826)](https://arxiv.org/abs/2103.08826) - [DiGress (arXiv:2209.14734)](https://arxiv.org/abs/2209.14734) - [AMLSim](https://github.com/IBM/AMLSim) - [IBM IT-AML / AMLworld (arXiv:2306.16424)](https://arxiv.org/abs/2306.16424)
 
 ### Member 3 - `bfp.detect` baseline + static (after Members 1, 2, 6)
@@ -157,6 +183,7 @@ the **exact files to implement**, the **config keys** you own, and the
 - **Consumes:** winning detector (`DetectorInference`) from Member 4, `address_index` from Member 1
 - **Produces (artifacts):** `artifacts/reports/` (STIX bundles + forensic reports)
 - **Un-skip tests:** `tests/properties/test_attribute_properties.py`, `tests/properties/test_explain_properties.py`
+- **Run:** `pip install -e .[attribution]` then `python scripts/run_attribution.py` (add `--scores <npy> --reports N` once the detector lands). Docs + real-data coverage: [`docs/ATTRIBUTION.md`](docs/ATTRIBUTION.md)
 - **External libraries/sources:** [OFAC SDN](https://ofac.treasury.gov) - [Ransomwhere (doi:10.5281/zenodo.6512122)](https://doi.org/10.5281/zenodo.6512122) - [CryptoScamDB](https://cryptoscamdb.org) - [MITRE ATT&CK](https://attack.mitre.org) - [STIX 2.1 (OASIS)](https://docs.oasis-open.org/cti/stix/v2.1/stix-v2.1.html) - [python-stix2](https://stix2.readthedocs.io) - [SubgraphX (arXiv:2102.05152)](https://arxiv.org/abs/2102.05152) - [GNNExplainer (arXiv:1903.03894)](https://arxiv.org/abs/1903.03894)
 
 ### Member 6 - `bfp.eval` + `bfp.stream` + `bfp.dashboard` (eval EARLY; stream/dashboard last)
@@ -186,16 +213,18 @@ test is passing. Note the date/author next to a completed section if useful.
 - [x] Skeleton scaffolding, configs, Docker, CI, tests layout
 
 **Member 1 - `bfp.data`**
-- [ ] `bfp/data/builder.py` - `GraphBuilderImpl.build`
-- [ ] `bfp/data/split.py` - `TemporalSplitterImpl.split`
-- [ ] `bfp/data/address.py` - `AddressCanonicalizerImpl` + `build_index`
-- [ ] `tests/properties/test_data_properties.py` un-skipped and passing
-- [ ] Dataset address check done (real vs anonymised; attribution data path chosen)
+- [x] `bfp/data/builder.py` - `GraphBuilderImpl.build` (Elliptic, Elliptic++ txs, Elliptic++ wallets, Elliptic2)
+- [x] `bfp/data/split.py` - `TemporalSplitterImpl.split` (+ `SubgraphSplitterImpl` for Elliptic2)
+- [x] `bfp/data/address.py` - `AddressCanonicalizerImpl` + `build_index` (+ `bfp/data/feeds.py` feed parsers)
+- [x] `tests/properties/test_data_properties.py` un-skipped and passing (37 tests; `to_pyg` needs `torch` + `torch-geometric`)
+- [x] Dataset address check done - Elliptic/Elliptic2 ids anonymised; Elliptic++ wallets are real addresses -> attribution via wallets + wallet<->tx map (see `docs/DATA.md` §5)
+- [x] `scripts/build_data.py` one-command rebuild (+ `--verify` byte-identical check), `docs/DATA.md` README + data dictionary
 
 **Member 2 - `bfp.synth`**
-- [ ] `bfp/synth/generators.py` - 5 generators (SYNTHETIC-stamped)
-- [ ] `bfp/synth/validate.py` - `DistributionValidatorImpl`
-- [ ] `tests/properties/test_synth_properties.py` un-skipped and passing
+- [x] `bfp/synth/generators.py` - 5 generators (SYNTHETIC-stamped) (+ `digress.py`, `simulators.py`, `augment.py`)
+- [x] `bfp/synth/validate.py` - `DistributionValidatorImpl`
+- [x] `tests/properties/test_synth_properties.py` un-skipped and passing (20 tests)
+- [x] `scripts/run_synth.py` - augmented sets, MMD/W1 validation report, ablation probe; `docs/SYNTH.md`
 
 **Member 3 - `bfp.detect` (baseline, graphsage)**
 - [ ] `bfp/detect/baseline.py` - RF / IsolationForest
@@ -203,22 +232,24 @@ test is passing. Note the date/author next to a completed section if useful.
 - [ ] contributes to `tests/properties/test_detect_properties.py`
 
 **Member 4 - `bfp.detect` (temporal, subgraph, compare)**
-- [ ] `bfp/detect/temporal.py` - Temporal GNN
-- [ ] `bfp/detect/subgraph_contrastive.py` - Subgraph-Contrastive
-- [ ] `bfp/detect/compare.py` - `compare_models` + winning-detector export
-- [ ] `tests/properties/test_detect_properties.py` un-skipped and passing
+- [x] `bfp/detect/temporal.py` - Temporal GNN (strict-inductive, early-stopped, focal loss; 2026-11-11 Carric)
+- [x] `bfp/detect/subgraph_contrastive.py` - Subgraph-Contrastive (strict-inductive, early-stopped, focal loss; 2026-11-11 Carric)
+- [x] `bfp/detect/wallet.py` + `scripts/train_wallet_detector.py` - wallet GraphSAGE -> `artifacts/scores_wallets.npy` for Member 5 (2026-11-10 Carric)
+- [x] `bfp/detect/compare.py` - `compare_models` picks the winner on **validation** AUPRC, writes `comparison.md`, every checkpoint and `winner.pkl`/`winner.json` (`load_winner`) (2026-11-11 Carric)
+- [x] `tests/properties/test_detect_properties.py` un-skipped and passing (Property 8 for RF + Member 4 GNNs; GraphSAGE pending a real `score_graph`)
 
 **Member 5 - `bfp.attribute` + `bfp.explain`**
-- [ ] `bfp/attribute/feeds.py` - `FeedMatcherImpl`
-- [ ] `bfp/attribute/cluster.py` - `ActorClustererImpl`
-- [ ] `bfp/attribute/attack.py` - `AttackMapperImpl`
-- [ ] `bfp/attribute/stix.py` - `StixExporterImpl`
-- [ ] `bfp/explain/queue.py` - `ExplanationQueue`
-- [ ] `bfp/explain/explainer.py` - SubgraphX + GNNExplainer
-- [ ] `bfp/explain/flow.py` - `FundFlowTracerImpl`
-- [ ] `bfp/explain/report.py` - `ForensicReporterImpl`
-- [ ] `tests/properties/test_attribute_properties.py` un-skipped and passing
-- [ ] `tests/properties/test_explain_properties.py` un-skipped and passing
+- [x] `bfp/attribute/feeds.py` - `FeedMatcherImpl`
+- [x] `bfp/attribute/cluster.py` - `ActorClustererImpl`
+- [x] `bfp/attribute/attack.py` - `AttackMapperImpl`
+- [x] `bfp/attribute/stix.py` - `StixExporterImpl`
+- [x] `bfp/explain/queue.py` - `ExplanationQueue`
+- [x] `bfp/explain/explainer.py` - SubgraphX + GNNExplainer (model-agnostic; validated on a mock GNN until Member 4's detector lands)
+- [x] `bfp/explain/flow.py` - `FundFlowTracerImpl`
+- [x] `bfp/explain/report.py` - `ForensicReporterImpl`
+- [x] `tests/properties/test_attribute_properties.py` un-skipped and passing (26 tests)
+- [x] `tests/properties/test_explain_properties.py` un-skipped and passing (21 tests)
+- [x] `scripts/run_attribution.py` + `docs/ATTRIBUTION.md` - real-data coverage: 0 of 14,266 illicit-labelled wallets are feed-listed (see docs §4)
 
 **Member 6 - `bfp.eval` + `bfp.stream` + `bfp.dashboard`**
 - [ ] `bfp/eval/evaluator.py` - `EvaluatorImpl` (build EARLY)
@@ -230,7 +261,7 @@ test is passing. Note the date/author next to a completed section if useful.
 
 **Integration (owner, after the above)**
 - [ ] `bfp/pipeline.py` - end-to-end `run_pipeline`
-- [ ] `scripts/fetch_data.py` - dataset + feed download
+- [x] `scripts/fetch_data.py` - dataset + feed download (Member 1; feeds automatic, Kaggle/gdown when installed, Elliptic2 manual; SHA-256 manifest)
 - [ ] `scripts/demo.py` - one-command reproducible demo
 - [ ] `requirements.lock` pinned; Docker + compose verified on a clean machine
 

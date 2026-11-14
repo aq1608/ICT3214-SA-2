@@ -1,0 +1,11 @@
+# Dashboard defaults (read from the working directory, /app in Docker).
+[client]
+# hide the "Deploy" button and developer menu items
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+base = "dark"
+primaryColor = "#e5534b"

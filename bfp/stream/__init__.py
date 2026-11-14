@@ -1,4 +1,4 @@
-"""Member 6 - Real-time streaming detection."""
-from .scorer import StreamingScorerImpl, TxEvent
+"""Real-time streaming detection."""
+from .scorer import OutOfOrderError, StreamingScorerImpl, TxEvent
 
-__all__ = ["StreamingScorerImpl", "TxEvent"]
+__all__ = ["StreamingScorerImpl", "TxEvent", "OutOfOrderError"]

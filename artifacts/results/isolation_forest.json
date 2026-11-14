@@ -1,0 +1,38 @@
+{
+  "attribution_accuracy": null,
+  "attribution_coverage": null,
+  "auprc": 0.036847272395656105,
+  "f1": {
+    "95.0": 0.0010432968179447052,
+    "96.0": 0.0,
+    "97.0": 0.0,
+    "98.0": 0.0,
+    "99.0": 0.0
+  },
+  "latency_s": 1.5043791262829596e-07,
+  "model_id": "isolation_forest",
+  "n_illicit": 1083,
+  "precision": {
+    "95.0": 0.001199040767386091,
+    "96.0": 0.0,
+    "97.0": 0.0,
+    "98.0": 0.0,
+    "99.0": 0.0
+  },
+  "processing_time_s": 0.002507800003513694,
+  "published": {
+    "gcn_f1": 0.418,
+    "random_forest_f1": 0.796,
+    "source": "Weber et al. 2019 (arXiv:1908.02591), illicit-class F1 on test steps 35-49"
+  },
+  "recall": {
+    "95.0": 0.0009233610341643582,
+    "96.0": 0.0,
+    "97.0": 0.0,
+    "98.0": 0.0,
+    "99.0": 0.0
+  },
+  "threshold": 0.5,
+  "throughput_rps": 6647260.537779553,
+  "val_auprc": 0.09958338964757488
+}

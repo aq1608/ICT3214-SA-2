@@ -1,17 +1,157 @@
-# Reproducible demo + dashboard (owner: Member 6 / integrator).
+# Start / stop everything (batch demo + dashboard + live chain + ops agent):
+#
+#   powershell -ExecutionPolicy Bypass -File scripts\docker.ps1 start
+#   powershell -ExecutionPolicy Bypass -File scripts\docker.ps1 stop
+#   (WSL / macOS: scripts/docker.sh start|stop)
+#
+# Everything else - starting an attack, watching status + logs, resetting the
+# chain - is done from the dashboard's "Demo control" page.
+#
+# `demo` builds the image and runs the batch pipeline once in the background
+# (writes artifacts/reports/, ~5 min); `dashboard` starts immediately and shows
+# the demo's progress. Both use the same image (built once by `demo`).
+# A plain `docker compose up --build` still works (batch demo + dashboard + ops).
 services:
   demo:
-    build: .
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ict3214-sa-2:latest        # built here, reused by `dashboard`
     command: python scripts/demo.py --seed 42
     volumes:
-      - ./artifacts:/app/artifacts
+      - ./artifacts:/app/artifacts     # demo writes reports back to the host
 
   dashboard:
-    build: .
-    command: streamlit run bfp/dashboard/app.py --server.port 8501 --server.address 0.0.0.0
+    image: ict3214-sa-2:latest        # reuse the image `demo` built (no rebuild)
+    # serve = `streamlit run bfp/dashboard/app.py` + a fix for the first-visit
+    # "Page not found" dialog on deep links (see bfp/dashboard/serve.py)
+    command: >
+      python -m bfp.dashboard.serve
+      --server.port=8501 --server.address=0.0.0.0
+      --browser.serverAddress=localhost
+      --server.headless=true --browser.gatherUsageStats=false
     ports:
-      - "8501:8501"
+      - "127.0.0.1:8501:8501"          # local only: the page has a Reset button
+    volumes:
+      - ./artifacts:/app/artifacts:ro  # read what the demo produced
+      # the only writable paths: the two "request" folders the buttons write to
+      - ./artifacts/live/control:/app/artifacts/live/control   # Start attack
+      - ./artifacts/ops/request:/app/artifacts/ops/request     # Reset chain
+    # no depends_on: the dashboard starts at once and shows the batch demo's
+    # progress on the Demo control page instead of waiting ~5 min for it
+
+  # Operations agent: the ONLY container with Docker access (the socket mount
+  # below). It reports container status + logs to artifacts/ops/ for the dashboard
+  # and performs the one fixed action "reset the live chain" when the dashboard
+  # asks (see scripts/ops_agent.sh). Uses the project image, which includes the
+  # Docker command-line client (Dockerfile step 2b); no extra image is needed.
+  ops:
+    image: ict3214-sa-2:latest
+    # strip CRs so the script also runs from a Windows (CRLF) checkout
+    command: ["sh", "-c", "sed 's/\\r$$//' /ops_agent.sh > /tmp/agent.sh && exec sh /tmp/agent.sh"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./scripts/ops_agent.sh:/ops_agent.sh:ro
+      - ./artifacts/ops:/ops
+      - ./artifacts/live:/live
+    restart: unless-stopped
+
+  # ------------------------------------------------------------------------ #
+  # LIVE DEMO (profile "live"): a local Bitcoin regtest chain + simulator +
+  # real-time monitor. Not started by a plain `docker compose up`.
+  #
+  #   docker compose --profile live up -d --build
+  #   docker compose exec simulator python scripts/chain_ctl.py attack
+  #
+  # Dashboard "Live chain" page: http://localhost:8501/live-chain
+  # Optional block explorer:     add `--profile explorer` -> http://localhost:3002
+  # See docs/LIVE_DEMO.md. Regtest only: no real coins, credentials are
+  # demo-only and every port is bound to 127.0.0.1.
+  # ------------------------------------------------------------------------ #
+  bitcoind:
+    profiles: ["live"]
+    image: bitcoin/bitcoin:29.5
+    command:
+      - -regtest=1
+      - -server=1
+      - -txindex=1
+      - -printtoconsole=1
+      - -fallbackfee=0.0002
+      - -rpcbind=0.0.0.0
+      - -rpcport=18443
+      - -rpcallowip=0.0.0.0/0
+      - -rpcuser=bfp
+      - -rpcpassword=bfp-regtest-only
+      - -rpcworkqueue=64
+    ports:
+      - "127.0.0.1:18443:18443"
+    volumes:
+      - bitcoind-data:/home/bitcoin/.bitcoin
+    healthcheck:
+      test: ["CMD", "bitcoin-cli", "-regtest", "-rpcport=18443", "-rpcuser=bfp",
+             "-rpcpassword=bfp-regtest-only", "getblockchaininfo"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # Optional block explorer (opt-in: `--profile live --profile explorer`).
+  # Built from the btc-rpc-explorer v3.5.1 tag on GitHub, so it is not part of
+  # the default live stack. Set BFP_EXPLORER_URL=http://localhost:3002 on the
+  # monitor to get clickable transaction links in the dashboard.
+  explorer:
+    profiles: ["explorer"]
+    build: https://github.com/janoside/btc-rpc-explorer.git#v3.5.1
+    image: bfp-btc-rpc-explorer:3.5.1
+    environment:
+      BTCEXP_HOST: 0.0.0.0
+      BTCEXP_PORT: "3002"
+      BTCEXP_BITCOIND_HOST: bitcoind
+      BTCEXP_BITCOIND_PORT: "18443"
+      BTCEXP_BITCOIND_USER: bfp
+      BTCEXP_BITCOIND_PASS: bfp-regtest-only
+      BTCEXP_NO_RATES: "true"
+      BTCEXP_PRIVACY_MODE: "true"
+      BTCEXP_SLOW_DEVICE_MODE: "false"
+    ports:
+      - "127.0.0.1:3002:3002"
+    depends_on:
+      bitcoind:
+        condition: service_healthy
+
+  simulator:
+    profiles: ["live"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ict3214-sa-2:latest
+    command: python scripts/chain_simulate.py
+    environment:
+      PYTHONUNBUFFERED: "1"
+      BFP_RPC_URL: http://bfp:bfp-regtest-only@bitcoind:18443
+      BFP_BLOCK_INTERVAL: "5"     # seconds per block
+      BFP_ATTACK_AT: "8"          # first automatic campaign (0 = only on demand)
+      BFP_ATTACK_EVERY: "40"      # repeat every N blocks (0 = never)
     volumes:
       - ./artifacts:/app/artifacts
     depends_on:
-      - demo
+      bitcoind:
+        condition: service_healthy
+
+  monitor:
+    profiles: ["live"]
+    image: ict3214-sa-2:latest
+    command: python scripts/chain_monitor.py --window 6 --threshold 0.5
+    environment:
+      PYTHONUNBUFFERED: "1"
+      BFP_RPC_URL: http://bfp:bfp-regtest-only@bitcoind:18443
+      BFP_EXPLORER_URL: ${BFP_EXPLORER_URL:-}   # e.g. http://localhost:3002 with the explorer profile
+    volumes:
+      - ./artifacts:/app/artifacts
+    depends_on:
+      bitcoind:
+        condition: service_healthy
+      simulator:
+        condition: service_started
+
+volumes:
+  bitcoind-data:
