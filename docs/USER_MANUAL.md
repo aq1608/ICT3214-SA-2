@@ -42,14 +42,15 @@ The large data files are **not** stored in git. You need one of these:
   and `artifacts/wallets/` exist. Check that the fingerprint at the top of
   `artifacts/data_report.md` is `d07a1eec7eb8ae93`. `scripts/demo.py` refuses to
   run if it doesn't match.
-- **Rebuild from the raw data.** This needs Kaggle credentials for Elliptic:
-  ```bash
-  python scripts/fetch_data.py          # datasets + CTI feeds into data/raw/
-  python scripts/build_data.py          # -> artifacts/graph, splits, address_index
-  python scripts/run_synth.py           # -> artifacts/synth (Member 2)
-  ```
+- **Rebuild from the raw data.** This needs Kaggle credentials for Elliptic.
   See [`DATA.md`](DATA.md) for the manual download steps (Elliptic2 needs a
-  request form).
+  request form). The commands are:
+
+```bash
+python scripts/fetch_data.py          # datasets + CTI feeds into data/raw/
+python scripts/build_data.py          # -> artifacts/graph, splits, address_index
+python scripts/run_synth.py           # -> artifacts/synth (Member 2)
+```
 
 Trained checkpoints (`artifacts/checkpoints/`) and the model comparison results
 (`artifacts/results/`) are already committed.
