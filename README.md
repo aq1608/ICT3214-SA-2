@@ -77,6 +77,11 @@ background (~5 min); its progress shows there too. Watch an attack on
 **Live demo → Live chain**. Runbook, design, results and a presentation script:
 [`docs/LIVE_DEMO.md`](docs/LIVE_DEMO.md).
 
+## User manual
+
+How to install, run (Docker or venv) and use every dashboard page:
+[`docs/USER_MANUAL.md`](docs/USER_MANUAL.md).
+
 ## Package layout
 
 All paths are relative to this repository root (`ICT3214-SA-2/`):
@@ -252,12 +257,13 @@ test is passing. Note the date/author next to a completed section if useful.
 - [x] `scripts/run_attribution.py` + `docs/ATTRIBUTION.md` - real-data coverage: 0 of 14,266 illicit-labelled wallets are feed-listed (see docs §4)
 
 **Member 6 - `bfp.eval` + `bfp.stream` + `bfp.dashboard`**
-- [ ] `bfp/eval/evaluator.py` - `EvaluatorImpl` (build EARLY)
-- [ ] `bfp/stream/scorer.py` - `StreamingScorerImpl`
-- [ ] `bfp/dashboard/app.py` - shell + router
-- [ ] `bfp/dashboard/pages.py` - 7 pages
-- [ ] `tests/properties/test_eval_properties.py` un-skipped and passing
-- [ ] `tests/properties/test_stream_properties.py` un-skipped and passing
+- [x] `bfp/eval/evaluator.py` - `EvaluatorImpl` (AUPRC primary + P/R/F1 @ p95-p99 + timing; `bfp/eval/curves.py` PR curves)
+- [x] `bfp/stream/scorer.py` - `StreamingScorerImpl` (config-driven via `from_config`, `time_steps`/`seconds` windows, atomic out-of-order reject, degraded mode; design note `docs/STREAMING.md`)
+- [x] `bfp/dashboard/app.py` - shell + router
+- [x] `bfp/dashboard/pages.py` - 7 required pages + Wallets, Reproduce, Live chain, Demo control
+- [x] `tests/properties/test_eval_properties.py` un-skipped and passing
+- [x] `tests/properties/test_stream_properties.py` un-skipped and passing
+- [x] User manual - [`docs/USER_MANUAL.md`](docs/USER_MANUAL.md)
 
 **Integration (owner, after the above)**
 - [ ] `bfp/pipeline.py` - end-to-end `run_pipeline`

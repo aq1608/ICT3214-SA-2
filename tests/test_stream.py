@@ -70,3 +70,43 @@ def test_degraded_mode_toggles_and_widens_interval():
 def test_invalid_window_size_raises():
     with pytest.raises(ValueError):
         StreamingScorerImpl(_ConstDetector(), window_size=0)
+
+def test_from_config_time_steps():
+    cfg = {"stream": {"window_unit": "time_steps", "window_steps": 4,
+                      "window_size_seconds": 3600, "latency_budget_ms": 1500,
+                      "operating_threshold": 0.7}}
+    s = StreamingScorerImpl.from_config(_ConstDetector(), cfg)
+    assert s.window_unit == "time_steps"
+    assert s.window_size == 4
+    assert s.latency_budget_ms == 1500
+    assert s.operating_threshold == 0.7
+
+
+def test_from_config_seconds_uses_seconds_window():
+    s = StreamingScorerImpl.from_config(
+        _ConstDetector(), {"window_unit": "seconds", "window_steps": 3,
+                           "window_size_seconds": 600})
+    assert s.window_unit == "seconds" and s.window_size == 600
+    # events 0 s, 500 s, 1000 s: at t=1000 only the last two are inside [400, 1000]
+    s.ingest([TxEvent(1, 0), TxEvent(2, 500), TxEvent(3, 1000)])
+    assert s.active_nodes(1000) == [2, 3]
+
+
+def test_from_config_overrides_win():
+    s = StreamingScorerImpl.from_config(_ConstDetector(), {}, window_size=7,
+                                        operating_threshold=0.2)
+    assert s.window_size == 7 and s.operating_threshold == 0.2
+
+
+def test_bad_window_unit_rejected():
+    with pytest.raises(ValueError):
+        StreamingScorerImpl(_ConstDetector(), window_unit="blocks")
+
+
+def test_out_of_order_batch_is_atomic():
+    s = StreamingScorerImpl(_ConstDetector(), window_size=5)
+    s.ingest([TxEvent(1, 10)])
+    with pytest.raises(OutOfOrderError):
+        s.ingest([TxEvent(2, 11), TxEvent(3, 10)])  # 10 < 11 inside the batch
+    assert [e.node_id for e in s._buffer] == [1]
+    assert s._clock == 10
