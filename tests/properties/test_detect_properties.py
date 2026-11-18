@@ -6,8 +6,6 @@ finite score per node, each in [0, 1], and never mutates the input graph.
 
 Detectors are fitted once on the mock graph; hypothesis then generates the
 graphs to score (this is what explainers and the streaming scorer do).
-GraphSageDetector (Member 3) is not listed yet: its ``score_graph`` still
-returns the scores cached at fit time, so it cannot score a different graph.
 """
 from __future__ import annotations
 
@@ -21,6 +19,7 @@ pytest.importorskip("torch_geometric")
 
 from bfp.contracts import GraphArtifacts, Provenance
 from bfp.detect import (
+    GraphSageDetector,
     RandomForestDetector,
     SubgraphContrastiveDetector,
     TemporalGnnDetector,
@@ -29,6 +28,7 @@ from bfp.detect import (
 
 FACTORIES = {
     "random_forest": lambda: RandomForestDetector(),
+    "graphsage": lambda: GraphSageDetector(hidden_dim=16, epochs=5),
     "temporal_gnn": lambda: TemporalGnnDetector(hidden_dim=16, heads=2, epochs=5),
     "subgraph_contrastive": lambda: SubgraphContrastiveDetector(hidden_dim=16, epochs=5),
     "wallet_graphsage": lambda: WalletGraphSageDetector(hidden_dim=16, epochs=5),
