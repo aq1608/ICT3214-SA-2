@@ -20,6 +20,20 @@ python scripts/fetch_data.py --verify   # re-hash every file against data/raw/MA
 Folders are searched recursively, so Kaggle/Drive zips can be unzipped as-is.
 `MANIFEST.json` records URL + SHA-256 + time for every file: feeds change daily,
 so commit the manifest (never the data) and re-verify before reporting numbers.
+It lists exactly the files a build can read: `fetch_data.py` deletes the one
+Elliptic++ file nothing uses (`wallets_features_classes_combined.csv`, the join
+of two files we already have), drops entries whose file is gone, and
+`fetch_data.py --record` adds files you placed by hand (Kaggle Elliptic,
+Elliptic2).
+
+**Which transaction files are used.** `configs/default.yaml` sets
+`dataset: elliptic++`, so the transaction graph is built from Elliptic++'s
+`txs_features.csv`, `txs_classes.csv` and `txs_edgelist.csv`: the same 203,769
+transactions, edges, labels and time steps as the Kaggle Elliptic release, plus
+17 de-anonymised features (182 in total). The whole build therefore needs only
+the public Elliptic++ folder and the feeds. `dataset: elliptic` still works if
+the Kaggle files are in `data/raw/elliptic`. Elliptic2 is supported by the
+builder but was not obtained, and no reported result uses it.
 
 **To attribute *transactions*,** the build needs Elliptic++'s
 `Actors Dataset/AddrTx_edgelist.csv` and `TxAddr_edgelist.csv` as well. With the
@@ -61,7 +75,8 @@ graph/subgraph_membership.parquet (Elliptic2) node_id, ccId, ccLabel
 splits/{train,val,test}_nodes.npy + split.json (rule, seed, counts, time ranges, SHA-256)
 address_index.parquet       canonical_address, node_id, feed_key
 wallet_tx_index.parquet     wallet_tx_map + canonical_address (feed matching for tx graphs)
-feed_addresses.parquet      every parsed feed row on any chain, with its context (family / category / currency)
+feed_addresses.parquet      every parsed feed row on any chain, with everything the feed says about it
+                            (see "feed_addresses.parquet" in section 7)
 data_report.md / .json      dataset statistics, imbalance, split table, feed coverage
 ```
 
@@ -170,6 +185,29 @@ addresses, so each is counted once. Feed counts change as the feeds are updated.
 | `canonical_address` | string | Canonical key of the node (address / txId / clId) - unique |
 | `node_id` | int64 | Graph node id - unique (bijection with `canonical_address`) |
 | `feed_key` | string, nullable | Feeds whose validated entries contain this address, e.g. `ofac`, `ofac|ransomwhere` |
+
+### `feed_addresses.parquet`
+
+One row per feed entry, on any chain. Bitcoin rows are the ones matched against
+the graphs; the rest are kept so the feeds can be described honestly.
+
+| Column | Feed | Meaning |
+|---|---|---|
+| `feed` | all | `ofac`, `ransomwhere` or `cryptoscamdb` |
+| `address`, `currency` | all | Raw address string and its coin code as the feed writes it |
+| `family` | all | Actor name: SDN entity (`HYDRA MARKET`; `LAST, First` for individuals), ransomware family, or scam site |
+| `category` | all | `sanctioned`, `ransomware`, or the CryptoScamDB category (`Scamming`, `Phishing` ...) |
+| `source_file` | all | File the row was first read from |
+| `entity_type` | OFAC | SDN type: `Individual` or `Entity` |
+| `programs` | OFAC | Sanction programmes, `; `-joined (`CYBER2; DPRK3`) |
+| `subcategory`, `url` | CryptoScamDB | Scam type and the site's URL |
+| `n_payments` | Ransomwhere | Ransom payments the address received |
+| `amount_btc`, `amount_usd` | Ransomwhere | Total received (USD valued at payment time by the feed) |
+| `first_seen`, `last_seen` | Ransomwhere | First and last payment, ISO-8601 UTC |
+
+OFAC's two files list the same wallets. The plain XBT list is read first and has
+no names, so the SDN entry's name, type and programmes are merged into its rows
+rather than added as duplicates.
 
 ### `wallet_tx_map.parquet` / `wallet_tx_index.parquet`
 

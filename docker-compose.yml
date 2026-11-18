@@ -128,9 +128,12 @@ services:
     environment:
       PYTHONUNBUFFERED: "1"
       BFP_RPC_URL: http://bfp:bfp-regtest-only@bitcoind:18443
-      BFP_BLOCK_INTERVAL: "5"     # seconds per block
-      BFP_ATTACK_AT: "8"          # first automatic campaign (0 = only on demand)
-      BFP_ATTACK_EVERY: "40"      # repeat every N blocks (0 = never)
+      # all four can be overridden from the shell, e.g. by `scripts/docker.ps1 train-live`
+      BFP_BLOCK_INTERVAL: ${BFP_BLOCK_INTERVAL:-5}    # seconds per block
+      BFP_ATTACK_AT: ${BFP_ATTACK_AT:-8}              # first automatic campaign (0 = only on demand)
+      BFP_ATTACK_EVERY: ${BFP_ATTACK_EVERY:-40}       # repeat every N blocks (0 = never)
+      BFP_SEED: ${BFP_SEED:-42}                       # traffic + campaign randomness
+      BFP_LIVE_DIR: ${BFP_LIVE_DIR:-artifacts/live}   # where the live outputs go
     volumes:
       - ./artifacts:/app/artifacts
     depends_on:
@@ -145,6 +148,14 @@ services:
       PYTHONUNBUFFERED: "1"
       BFP_RPC_URL: http://bfp:bfp-regtest-only@bitcoind:18443
       BFP_EXPLORER_URL: ${BFP_EXPLORER_URL:-}   # e.g. http://localhost:3002 with the explorer profile
+      # trained live-chain detector (scripts/train_chain_detector.py); used when the file
+      # exists, alongside the rules. Set BFP_CHAIN_MODEL to an empty string for rules only.
+      BFP_CHAIN_MODEL: ${BFP_CHAIN_MODEL-artifacts/checkpoints/chain_model.pkl}
+      # blocks between a ransom payment and its CTI feed entry reaching the monitor
+      # (0 = at once). Try 12 to see the trained model catch a campaign the feed has
+      # not reported yet.
+      BFP_FEED_DELAY: ${BFP_FEED_DELAY:-0}
+      BFP_LIVE_DIR: ${BFP_LIVE_DIR:-artifacts/live}
     volumes:
       - ./artifacts:/app/artifacts
     depends_on:

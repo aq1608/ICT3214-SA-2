@@ -4,6 +4,16 @@
 #
 #   scripts/docker.sh start [--no-explorer] [--no-browser]
 #   scripts/docker.sh stop
+#   scripts/docker.sh train-live [campaigns]     (default 20, about 15 minutes)
+#
+# train-live generates training data and trains the live-chain model: it runs a
+# SEPARATE, fast regtest chain (its own compose project "bfp-train", simulator
+# seed 7, one block per second, a campaign every 40 blocks like the demo) until
+# that many laundering campaigns have
+# finished, trains scripts/train_chain_detector.py on the labelled snapshots the
+# monitor exported, then removes that chain. The demo chain is not touched; the
+# next `start` scores it with the new model. Run it while the demo is stopped
+# (both chains use port 18443).
 #
 # Starting an attack, status + logs and resetting the chain are on the
 # dashboard's "Demo control" page (http://localhost:8501/demo-control).
@@ -11,11 +21,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 cmd="${1:-start}"; shift || true
-explorer=1; browser=1
+explorer=1; browser=1; campaigns=20
 for a in "$@"; do
   case "$a" in
     --no-explorer) explorer=0 ;;
     --no-browser) browser=0 ;;
+    [0-9]*) campaigns="$a" ;;
     *) echo "unknown option: $a" >&2; exit 2 ;;
   esac
 done
@@ -64,6 +75,39 @@ case "$cmd" in
     docker compose "${ALL[@]}" down --remove-orphans
     echo "Stopped and removed the containers. The regtest chain is kept for the next start."
     ;;
+  train-live)
+    if docker compose --profile live ps --status running -q bitcoind 2>/dev/null | grep -q .; then
+      echo "The demo chain is running. Stop it first: scripts/docker.sh stop" >&2; exit 1
+    fi
+    train_dir=artifacts/live_train
+    export BFP_LIVE_DIR="$train_dir" BFP_SEED=7 BFP_BLOCK_INTERVAL=1 BFP_ATTACK_AT=5 \
+           BFP_ATTACK_EVERY=40 BFP_CHAIN_MODEL= BFP_FEED_DELAY=0 BFP_EXPLORER_URL=
+    T=(-p bfp-train --profile live)
+    cleanup() { docker compose "${T[@]}" down -v --remove-orphans >/dev/null 2>&1 || true; }
+    trap cleanup EXIT
+    cleanup
+    rm -rf "$train_dir"; mkdir -p "$train_dir"
+    echo "Starting a separate training chain (seed 7, 1 block/s)..."
+    docker compose "${T[@]}" up -d --build bitcoind simulator monitor
+    echo "Collecting $campaigns finished laundering campaigns (about 45 s each)..."
+    end=$((SECONDS + 3600)); done_n=0
+    while (( SECONDS < end )); do
+      done_n=$(grep -c '"finished_height"' "$train_dir/ground_truth.json" 2>/dev/null || true)
+      printf "\r  %s / %s campaigns" "${done_n:-0}" "$campaigns"
+      (( ${done_n:-0} >= campaigns )) && break
+      sleep 5
+    done
+    echo
+    (( ${done_n:-0} >= campaigns )) || { echo "timed out; see: docker compose -p bfp-train logs" >&2; exit 1; }
+    sleep 4    # let the monitor score and export the last blocks
+    docker compose "${T[@]}" stop simulator monitor >/dev/null
+    docker compose "${T[@]}" run --rm --no-deps demo python scripts/train_chain_detector.py \
+      --snapshots "$train_dir/dataset_snapshots.csv" --training-seed 7
+    cleanup; trap - EXIT
+    rm -rf "$train_dir"
+    echo "Trained. Start the demo (scripts/docker.sh start): the monitor now also scores"
+    echo "with artifacts/checkpoints/chain_model.pkl. Details: artifacts/results_live/chain_model.json"
+    ;;
   *)
-    echo "usage: scripts/docker.sh start|stop [--no-explorer] [--no-browser]" >&2; exit 2 ;;
+    echo "usage: scripts/docker.sh start|stop|train-live [--no-explorer] [--no-browser] [campaigns]" >&2; exit 2 ;;
 esac

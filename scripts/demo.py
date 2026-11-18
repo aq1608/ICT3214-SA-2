@@ -22,7 +22,51 @@ import json
 import os
 import sys
 
-EXPECTED_FINGERPRINT = "d07a1eec7eb8ae93"
+
+
+def _expected_fingerprint(artifacts: str) -> str | None:
+    """Fingerprint `scripts/build_data.py` recorded for this graph (data_report.json)."""
+    try:
+        with open(os.path.join(artifacts, "data_report.json"), encoding="utf-8") as fh:
+            return str(json.load(fh).get("fingerprint") or "")[:16] or None
+    except (OSError, ValueError):
+        return None
+
+
+def _cti_linked_nodes(tx_idx: str, address_index, det, limit: int) -> tuple[list[int], dict]:
+    """Transactions that send from / pay to a CTI-listed wallet.
+
+    Returns up to `limit` node ids - the highest-scoring transaction of each
+    listed wallet first, then the next of each, so every actor is represented -
+    and node id -> the listed wallets it touches.
+    """
+    import numpy as np
+    import pandas as pd
+
+    listed = {str(a) for a, k in zip(address_index.canonical_address, address_index.feed_key)
+              if k is not None}
+    if not listed or limit <= 0:
+        return [], {}
+    df = pd.read_parquet(tx_idx, columns=["node_id", "canonical_address"])
+    df = df[df["canonical_address"].isin(listed)].drop_duplicates()
+    if df.empty:
+        return [], {}
+    nodes = np.asarray(sorted(set(df["node_id"])), dtype=np.int64)
+    score = dict(zip(nodes.tolist(), np.asarray(det.score(nodes), dtype=float).tolist()))
+    touching = {int(k): sorted(set(v)) for k, v in
+                df.groupby("node_id")["canonical_address"].agg(list).items()}
+    per_wallet = {w: sorted(g["node_id"].astype(int), key=lambda n: (-score[n], n))
+                  for w, g in df.groupby("canonical_address")}
+    picked: list[int] = []
+    rank = 0
+    while len(picked) < limit and any(rank < len(v) for v in per_wallet.values()):
+        for w in sorted(per_wallet):
+            if rank < len(per_wallet[w]) and per_wallet[w][rank] not in picked:
+                picked.append(per_wallet[w][rank])
+                if len(picked) >= limit:
+                    break
+        rank += 1
+    return picked, touching
 
 
 def _report_to_dict(r, graph, wallets_in=None, wallets_out=None) -> dict:
@@ -52,6 +96,7 @@ def _report_to_dict(r, graph, wallets_in=None, wallets_out=None) -> dict:
         "explainer": ("SubgraphX" if "Method: SubgraphX" in r.narrative else
                       "GNNExplainer baseline" if "Method: GNNExplainer" in r.narrative else None),
         "narrative": r.narrative,
+        "label": int(graph.labels[nid]) if nid < len(graph.labels) else -1,
     }
 
 
@@ -189,6 +234,9 @@ def main() -> int:
     ap.add_argument("--detector", default="random_forest")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--max-reports", type=int, default=25)
+    ap.add_argument("--max-cti-reports", type=int, default=12,
+                    help="also report up to N transactions that touch a CTI-listed wallet "
+                         "(whatever their score), so attribution is shown on real data")
     ap.add_argument("--no-attribution", action="store_true",
                     help="skip feed attribution (skip loading the wallet index)")
     args = ap.parse_args()
@@ -218,9 +266,10 @@ def main() -> int:
         return 1
 
     fp = dio.graph_fingerprint(graph)[:16]
-    if fp != EXPECTED_FINGERPRINT:
-        print(f"WARNING [fingerprint]: got {fp}, expected {EXPECTED_FINGERPRINT}. "
-              "Results may not match the shared benchmark.", file=sys.stderr)
+    expected = _expected_fingerprint(args.artifacts)
+    if expected and fp != expected:
+        print(f"WARNING [fingerprint]: the graph is {fp} but data_report.json says {expected}. "
+              "Re-run scripts/build_data.py so the report matches the graph.", file=sys.stderr)
 
     # --- optional attribution index -------------------------------------- #
     _progress("2/7 loading the wallet address index + CTI feeds")
@@ -271,13 +320,32 @@ def main() -> int:
         print(f"FAILED [detect/{args.detector}]: {exc}", file=sys.stderr)
         return 1
 
+    # --- transactions touching a CTI-listed wallet (reported whatever they score) --
+    cti_nodes, cti_wallets = [], {}
+    if address_index is not None and os.path.exists(tx_idx) and node_wallets is not None:
+        try:
+            from bfp.pipeline import load_tx_wallets
+
+            cti_nodes, cti_wallets = _cti_linked_nodes(tx_idx, address_index, det,
+                                                       args.max_cti_reports)
+            if cti_nodes:   # they can sit in any split: add their wallets too
+                more_in = load_tx_wallets(tx_idx, cti_nodes, direction="in")
+                more_out = load_tx_wallets(tx_idx, cti_nodes, direction="out")
+                wallets_in.update(more_in)
+                wallets_out.update(more_out)
+                for n in cti_nodes:
+                    node_wallets[n] = sorted(set(more_in.get(n, [])) | set(more_out.get(n, [])))
+        except Exception as exc:
+            print(f"WARNING [CTI-linked transactions]: {exc}", file=sys.stderr)
+
     # --- attribute + explain + report ------------------------------------ #
     _progress(f"5/7 attribute + explain + report the top {args.max_reports} flagged "
               "transactions (SubgraphX: the slow step, a few minutes)")
     try:
         cfg = PipelineConfig(detector=args.detector, max_reports=args.max_reports, seed=args.seed)
         reports = run_pipeline_on(graph, split, det, cfg, address_index=address_index,
-                                  feed_context=feed_context, node_wallets=node_wallets)
+                                  feed_context=feed_context, node_wallets=node_wallets,
+                                  also_report=cti_nodes)
     except Exception as exc:
         print(f"FAILED [attribute/explain/report]: {exc}", file=sys.stderr)
         return 1
@@ -296,15 +364,39 @@ def main() -> int:
     if stix:
         with open(os.path.join(out_dir, "stix.json"), "w", encoding="utf-8") as fh:
             json.dump(stix, fh, indent=2, sort_keys=True)
+    thr = float(getattr(det, "threshold", 0.5))
+    cti_set = set(cti_nodes)
+    n_flagged = sum(1 for r in reports if int(r.node_id) not in cti_set)
     summary = {
         "detector": args.detector, "seed": args.seed, "fingerprint": fp,
-        "flagged_reports": len(reports), "attributed": attributed,
-        "unattributed": len(reports) - attributed,
+        "threshold": thr,
+        # reports for the detector's top alerts, and of those how many a feed names
+        "flagged_reports": n_flagged,
+        "attributed": sum(1 for r in reports if int(r.node_id) not in cti_set
+                          and r.attribution and r.attribution.label),
+        "unattributed": sum(1 for r in reports if int(r.node_id) not in cti_set
+                            and not (r.attribution and r.attribution.label)),
+        # extra reports: transactions touching a CTI-listed wallet, whatever they score
+        "cti_linked_reports": len(reports) - n_flagged,
+        "cti_linked_flagged": sum(1 for r in reports if int(r.node_id) in cti_set
+                                  and float(r.risk_score) >= thr),
+        "cti_linked_transactions": len(cti_wallets),
+        "reports": len(reports),
     }
     with open(os.path.join(out_dir, "summary.json"), "w", encoding="utf-8") as fh:
         json.dump(summary, fh, indent=2, sort_keys=True)
     # structured per-entity reports + explanations for the dashboard
     rows = [_report_to_dict(r, graph, wallets_in, wallets_out) for r in reports]
+    split_of = {int(n): name for name, ids in (("train", split.train_nodes),
+                                                ("validation", split.val_nodes),
+                                                ("test", split.test_nodes)) for n in ids}
+    for r in rows:
+        nid = r["node_id"]
+        # why this transaction has a report: a top alert, or it touches a listed wallet
+        r["selection"] = "cti_linked" if nid in cti_set else "flagged"
+        r["cti_wallets"] = cti_wallets.get(nid, [])
+        r["split"] = split_of.get(nid, "unlabelled")
+        r["threshold"] = thr
     try:  # per-entity "which features drove the score" (feature-based detectors only)
         names = dio.load_feature_names(graph_dir)
         top = _top_features(det, graph, split, [r["node_id"] for r in rows], names)

@@ -14,11 +14,16 @@ from bfp.dashboard.app import PAGES
 
 
 def test_page_registry_complete():
-    expected = {"Overview", "Model comparison", "Live stream", "Entity investigation",
-                "Fund-flow / explanation", "Synthetic-data validation", "Downloads",
-                "Live chain", "Wallets", "Reproduce", "Demo control"}
+    from bfp.dashboard.app import ICONS, SECTIONS
+
+    expected = {"Overview", "Model comparison", "Stream replay", "Synthetic data",
+                "Entity investigation", "Wallets & actors", "Threat feeds", "Live chain",
+                "Demo control", "Reproduce"}
     assert set(PAGES) == expected
     assert all(callable(fn) for fn in PAGES.values())
+    # every page has an icon, a readiness flag and exactly one place in the sidebar
+    assert set(ICONS) == expected and set(pages.stage_status()) == expected
+    assert sorted(label for labels in SECTIONS.values() for label in labels) == sorted(expected)
 
 
 def test_load_results_reads_json(tmp_path):
@@ -242,11 +247,14 @@ def test_entity_rows_flatten_reports():
         {"node_id": 7, "risk_score": 0.9, "time_step": 35, "actor": None,
          "wallets_in": ["1aaa"], "wallets_out": ["1bbb", "1ccc"], "explainer": "SubgraphX",
          "fidelity": 0.8, "fund_flow_paths": [[7, 8]]},
-        {"node_id": 9, "risk_score": 0.6, "actor": "Locky"}])
+        {"node_id": 9, "risk_score": 0.6, "actor": "Locky", "verdict": "LICIT",
+         "selection": "cti_linked"}])
     assert rows[0]["attribution"] == "unattributed" and rows[0]["money trail"] == "yes"
-    assert rows[0]["wallets"] == "1 in → 2 out"
+    assert rows[0]["wallets"] == "1 in → 2 out" and rows[0]["reported because"] == "top alert"
     assert rows[1]["attribution"] == "Locky" and rows[1]["money trail"] == "no"
     assert rows[1]["wallets"] == "-"
+    # a CTI-linked transaction below the threshold keeps its honest verdict
+    assert rows[1]["reported because"] == "CTI-linked" and rows[1]["verdict"] == "LICIT"
 
 
 def test_pr_curve_summary_and_loader(tmp_path):
@@ -272,9 +280,10 @@ def test_pr_curve_summary_and_loader(tmp_path):
 # headless page rendering (Streamlit AppTest): every page must render without
 # raising, both with no artifacts at all and with the repository's artifacts
 # --------------------------------------------------------------------------- #
-_PAGE_FUNCS = ["overview", "model_comparison", "live_stream", "entity_investigation",
-               "fund_flow_view", "synthetic_validation", "downloads", "live_chain",
-               "wallets", "reproduce", "demo_control"]
+_PAGE_FUNCS = ["overview", "model_comparison", "live_stream", "synthetic_validation",
+               "entity_investigation", "wallets", "threat_feeds", "live_chain",
+               "demo_control", "reproduce"]
+_ALWAYS_RENDER = {"reproduce"}   # commands + diagram need no artifacts
 
 
 def _render(fn: str):
@@ -297,7 +306,7 @@ def test_every_page_renders_without_artifacts(tmp_path, monkeypatch):
         at = _render(fn)
         assert not at.exception, f"{fn}: {at.exception}"
         text = " ".join(e.value for e in [*at.info, *at.warning])
-        if fn != "reproduce":       # Reproduce always renders (commands + diagram)
+        if fn not in _ALWAYS_RENDER:
             assert "unavailable" in text.lower() or "no artifacts" in text.lower(), fn
 
 
@@ -450,3 +459,87 @@ def test_request_reports_unwritable_folder(tmp_path):
     blocker.write_text("x")                                # a FILE where a folder should be
     ok, err = pages.request_reset(str(blocker))
     assert not ok and "start script" in err
+
+
+# --------------------------------------------------------------------------- #
+# threat feeds, actors, rules-vs-trained-model (pure table builders)
+# --------------------------------------------------------------------------- #
+def test_feed_overview_and_overlap_rows():
+    import pandas as pd
+
+    df = pd.DataFrame([
+        {"feed": "ofac", "currency": "XBT", "family": "HYDRA MARKET"},
+        {"feed": "ofac", "currency": "XBT", "family": "HYDRA MARKET"},
+        {"feed": "ofac", "currency": "ETH", "family": "LAZARUS GROUP"},
+        {"feed": "ransomwhere", "currency": "bitcoin", "family": "Locky"},
+        {"feed": "cryptoscamdb", "currency": "ETH", "family": "scam.example"}])
+    rows = {r["feed"]: r for r in pages.feed_overview(df)}
+    ofac = rows["OFAC sanctions (SDN list)"]
+    assert ofac["entries (all coins)"] == 3 and ofac["Bitcoin entries"] == 2
+    assert ofac["other coins"] == 1 and ofac["named actors"] == 2
+    assert rows["Ransomwhere"]["Bitcoin entries"] == 1           # "bitcoin" counts as Bitcoin
+    assert rows["CryptoScamDB"]["Bitcoin entries"] == 0
+
+    tx = {"address_alignment": {"feeds": {"ofac": {"entries": 532, "valid_unique": 531,
+                                                   "invalid": 1, "matched_nodes": 0}},
+                                "via_wallet_tx_map": {"ofac": {"tx_nodes_touched": 26}}}}
+    wal = {"address_alignment": {"feeds": {"ofac": {"entries": 532, "valid_unique": 531,
+                                                    "invalid": 1, "matched_nodes": 2}}}}
+    (row,) = pages.overlap_rows(tx, wal)
+    assert row["valid, unique"] == 531 and row["found in wallet graph"] == 2
+    assert row["transactions touched"] == 26 and row["rejected (bad checksum)"] == 1
+    assert pages.overlap_rows(None, None) == []
+
+
+def test_actor_and_matched_wallet_rows_carry_feed_context():
+    clusters = [
+        {"actor_id": "actor-1", "label": "Locky", "wallets": ["1a", "1b"],
+         "attack_techniques": ["T1486", "T1657"], "feeds": ["ransomwhere"],
+         "categories": ["ransomware"], "n_payments": 12, "amount_usd": 5000.0,
+         "first_seen": "2016-02-16T00:00:00Z", "last_seen": "2016-09-01T00:00:00Z",
+         "wallets_flagged": 1, "wallet_labels": {"illicit": 0, "licit": 1, "unknown": 1}},
+        {"actor_id": "actor-2", "label": "HYDRA MARKET", "wallets": ["1c"],
+         "attack_techniques": [], "feeds": ["ofac"], "categories": ["sanctioned"],
+         "entity_types": ["Entity"], "programs": ["CYBER2", "ILLICIT-DRUGS-EO14059"]},
+        {"actor_id": "unattributed-9", "label": None, "wallets": ["1z"]}]
+    actors = pages.actor_rows(clusters)
+    assert [a["actor"] for a in actors] == ["Locky", "HYDRA MARKET"]       # unattributed skipped
+    assert actors[0]["active"] == "2016-02-16 to 2016-09-01" and actors[0]["flagged"] == "1 of 2"
+    assert actors[1]["sanction programmes"] == "CYBER2, ILLICIT-DRUGS-EO14059"
+    assert actors[1]["ATT&CK"] == "-" and actors[1]["flagged"] == "-"       # older clusters.json
+    wallets = pages.matched_wallet_rows(clusters)
+    assert [w["address"] for w in wallets] == ["1a", "1b", "1c"]
+    assert wallets[0]["Elliptic++ labels"] == "1 licit, 1 unknown"
+    assert wallets[2]["feed"] == "OFAC sanctions" and "CYBER2" in wallets[2]["programme / type"]
+    assert pages.money(5_000_000) == "$5.0M" and pages.money(None) == "-"
+
+
+def test_detector_rows_and_stage_rows_with_a_trained_model():
+    by = {"rules": {"flagged": 10, "true_positives": 10, "false_positives": 0, "missed": 10,
+                    "precision": 1.0, "recall": 0.5, "mean_blocks_to_detect": 2.0},
+          "model": {"flagged": 19, "true_positives": 18, "false_positives": 1, "missed": 2,
+                    "precision": 0.947, "recall": 0.9, "mean_blocks_to_detect": 0.4},
+          "either": {"flagged": 21, "true_positives": 20, "false_positives": 1, "missed": 0,
+                     "precision": 0.952, "recall": 1.0, "mean_blocks_to_detect": 0.3}}
+    rows = pages.detector_rows(by)
+    assert [r["detector"].split(" ")[0] for r in rows] == ["Rules", "Trained", "Either"]
+    assert rows[1]["recall"] == 0.9 and rows[1]["false alarms"] == 1
+    stages = pages.live_stage_rows({
+        "mule": {"total": 8, "flagged": 8, "flagged_rules": 0, "flagged_model": 8,
+                 "illicit": True}})
+    assert stages[0]["by rules"] == 0 and stages[0]["by trained model"] == 8
+    # rules only: no per-detector columns
+    assert "by rules" not in pages.live_stage_rows({"mule": {"total": 1, "flagged": 1}})[0]
+
+
+def test_feature_ablation_rows():
+    base = {"random_forest": {"auprc": 0.72, "val_auprc": 0.98},
+            "graphsage": {"auprc": 0.50, "val_auprc": 0.75},
+            "only_in_base": {"auprc": 0.1}}
+    extra = {"random_forest": {"auprc": 0.70, "val_auprc": 0.95},
+             "graphsage": {"auprc": 0.42, "val_auprc": 0.83}}
+    rows = {r["model"]: r for r in pages.feature_ablation_rows(base, extra)}
+    assert set(rows) == {"random_forest", "graphsage"}          # needs both runs
+    assert abs(rows["random_forest"]["Δ test AUPRC"] + 0.02) < 1e-9
+    assert rows["graphsage"]["val AUPRC (182)"] == 0.83
+    assert pages.feature_ablation_rows(base, {}) == []

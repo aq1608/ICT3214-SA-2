@@ -3,6 +3,7 @@
     python scripts/fetch_data.py                 # feeds + try datasets
     python scripts/fetch_data.py --skip-datasets # feeds only
     python scripts/fetch_data.py --verify        # re-hash files, compare with MANIFEST.json
+    python scripts/fetch_data.py --record        # no download: add files you placed by hand
 
 Datasets
   * Elliptic   - Kaggle ``ellipticco/elliptic-data-set`` via the ``kaggle`` CLI
@@ -17,8 +18,14 @@ Feeds (written to data/raw/feeds/)
   * Ransomwhere export JSON (api.ransomwhe.re/export)
   * CryptoScamDB blacklist urls.yaml (github.com/CryptoScamDB/blacklist)
 
+Only files the pipeline reads are kept: Elliptic++ also ships
+``wallets_features_classes_combined.csv`` (609 MB, the join of two files we already
+have), which is deleted after the download and never recorded.
+
 Every downloaded file is recorded in data/raw/MANIFEST.json (url, sha256, bytes, UTC
-time). Feeds change over time, so the manifest is what pins a build: commit the
+time). Files you download by hand (Kaggle Elliptic, Elliptic2) are added with
+``--record``, so the manifest lists every raw file a build can read. Entries whose
+file is gone are dropped, so the manifest never describes data that is not there. Feeds change over time, so the manifest is what pins a build: commit the
 manifest (not the data) and ``--verify`` before reporting numbers. Raw data is
 gitignored. No API keys are read from code - Kaggle uses its own config file.
 """
@@ -45,6 +52,16 @@ FEEDS = {
         "https://raw.githubusercontent.com/CryptoScamDB/blacklist/master/data/urls.yaml"],
 }
 ELLIPTICPP_DRIVE = "https://drive.google.com/drive/folders/1MRPXz79Lu_JGLlJ21MDfML44dKN9R08l"
+#: Shipped in the Elliptic++ folder but read by nothing: wallets_features.csv joined
+#: with wallets_classes.csv, both of which the build already uses.
+ELLIPTICPP_UNUSED = ("wallets_features_classes_combined.csv",)
+#: Where a hand-placed file came from, by top-level folder under data/raw.
+MANUAL_SOURCES = {
+    "elliptic": "kaggle:ellipticco/elliptic-data-set (manual download)",
+    "ellipticpp": ELLIPTICPP_DRIVE,
+    "elliptic2": "https://www.elliptic.co/elliptic2 (request form, manual download)",
+    "feeds": "manual download",
+}
 
 
 def _sha256(path: str) -> str:
@@ -70,8 +87,13 @@ def _download(urls: list[str], dest: str, timeout: int = 60) -> str | None:
     return None
 
 
+def _key(root: str, path: str) -> str:
+    """Manifest key: path under ``root`` with forward slashes on every OS."""
+    return os.path.relpath(path, root).replace(os.sep, "/")
+
+
 def _record(manifest: dict, root: str, path: str, url: str) -> None:
-    manifest[os.path.relpath(path, root)] = {
+    manifest[_key(root, path)] = {
         "url": url, "sha256": _sha256(path), "bytes": os.path.getsize(path),
         "fetched_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
 
@@ -110,11 +132,44 @@ def fetch_datasets(root: str, manifest: dict) -> None:
         if rc == 0:
             for dp, _, fs in os.walk(p):
                 for f in fs:
-                    _record(manifest, root, os.path.join(dp, f), ELLIPTICPP_DRIVE)
+                    path = os.path.join(dp, f)
+                    if f in ELLIPTICPP_UNUSED:
+                        os.remove(path)
+                        print(f"  removed {f}: not read by the pipeline")
+                    elif not f.endswith(".part"):
+                        _record(manifest, root, path, ELLIPTICPP_DRIVE)
     else:
         print(f"[dataset] Elliptic++: `pip install gdown`, or download {ELLIPTICPP_DRIVE} into {p}")
     print(f"[dataset] Elliptic2: request at https://www.elliptic.co/elliptic2 and unzip into "
           f"{os.path.join(root, 'elliptic2')}")
+
+
+def normalise(manifest: dict, root: str) -> dict:
+    """Forward-slash keys, and no entry whose file is missing."""
+    out = {}
+    for rel, info in manifest.items():
+        rel = rel.replace("\\", "/")
+        if os.path.exists(os.path.join(root, rel)):
+            out[rel] = info
+        else:
+            print(f"  dropped from manifest (file not present): {rel}")
+    return out
+
+
+def record_present(root: str, manifest: dict) -> int:
+    """Add every raw file under ``root`` that the manifest does not list yet."""
+    added = 0
+    for dp, _, fs in os.walk(root):
+        for f in sorted(fs):
+            path = os.path.join(dp, f)
+            key = _key(root, path)
+            if (f == "MANIFEST.json" or f.endswith(".part") or f in ELLIPTICPP_UNUSED
+                    or key in manifest):
+                continue
+            _record(manifest, root, path, MANUAL_SOURCES.get(key.split("/")[0], "manual download"))
+            print(f"  recorded {key}")
+            added += 1
+    return added
 
 
 def verify(root: str) -> int:
@@ -126,7 +181,7 @@ def verify(root: str) -> int:
         manifest = json.load(f)
     bad = 0
     for rel, info in manifest.items():
-        p = os.path.join(root, rel)
+        p = os.path.join(root, rel.replace("\\", "/"))
         ok = os.path.exists(p) and _sha256(p) == info["sha256"]
         bad += not ok
         print(("OK   " if ok else "DIFF ") + rel)
@@ -139,6 +194,8 @@ def main() -> int:
     parser.add_argument("--skip-feeds", action="store_true")
     parser.add_argument("--skip-datasets", action="store_true")
     parser.add_argument("--verify", action="store_true")
+    parser.add_argument("--record", action="store_true",
+                        help="download nothing; add hand-placed files to the manifest")
     args = parser.parse_args()
     if args.verify:
         return verify(args.dest)
@@ -148,10 +205,13 @@ def main() -> int:
     if os.path.exists(mpath):
         with open(mpath, encoding="utf-8") as f:
             manifest = json.load(f)
-    if not args.skip_feeds:
-        fetch_feeds(args.dest, manifest)
-    if not args.skip_datasets:
-        fetch_datasets(args.dest, manifest)
+    if not args.record:
+        if not args.skip_feeds:
+            fetch_feeds(args.dest, manifest)
+        if not args.skip_datasets:
+            fetch_datasets(args.dest, manifest)
+    manifest = normalise(manifest, args.dest)
+    record_present(args.dest, manifest)
     with open(mpath, "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2, sort_keys=True)
     print(f"manifest: {mpath} ({len(manifest)} files)")

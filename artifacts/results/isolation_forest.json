@@ -9,7 +9,7 @@
     "98.0": 0.0,
     "99.0": 0.0
   },
-  "latency_s": 1.5043791262829596e-07,
+  "latency_s": 1.4567810437808e-07,
   "model_id": "isolation_forest",
   "n_illicit": 1083,
   "precision": {
@@ -19,7 +19,7 @@
     "98.0": 0.0,
     "99.0": 0.0
   },
-  "processing_time_s": 0.002507800003513694,
+  "processing_time_s": 0.002428453999982594,
   "published": {
     "gcn_f1": 0.418,
     "random_forest_f1": 0.796,
@@ -33,6 +33,6 @@
     "99.0": 0.0
   },
   "threshold": 0.5,
-  "throughput_rps": 6647260.537779553,
+  "throughput_rps": 6864449.563433972,
   "val_auprc": 0.09958338964757488
 }

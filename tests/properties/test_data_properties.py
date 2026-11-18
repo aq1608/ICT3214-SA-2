@@ -322,6 +322,48 @@ def test_feeds_read_the_real_file_layouts(mock_raw):
     assert not {a for v in feeds.values() for a in v} & set(eth["address"])
 
 
+def test_feeds_keep_what_each_feed_says_about_an_address(mock_raw):
+    """SDN entity + programme, Ransomwhere payments, CryptoScamDB subcategory + URL."""
+    from bfp.data.feeds import FEED_COLUMNS, load_feeds
+
+    feeds, meta = load_feeds(mock_raw["feeds"])
+    assert list(meta.columns) == list(FEED_COLUMNS)
+    # every OFAC Bitcoin address is named, although the plain XBT list (read first)
+    # has no names: the SDN entry's name / type / programmes are merged in
+    ofac = meta[(meta["feed"] == "ofac") & (meta["currency"] == "XBT")]
+    assert ofac["family"].notna().all() and ofac["family"].str.startswith("MOCK SANCTIONED").all()
+    assert set(ofac["entity_type"]) == {"Entity"} and ofac["programs"].notna().all()
+    assert ofac["family"].value_counts().max() == 2          # one entity, several wallets
+    assert len(ofac) == len(set(ofac["address"]))            # merged, not duplicated
+    # Ransomwhere: satoshi -> BTC, Unix seconds -> ISO dates; no payments -> empty, not 0
+    r = meta[meta["feed"] == "ransomwhere"].reset_index(drop=True)
+    paid = r[r["n_payments"].notna()]
+    assert set(paid["n_payments"]) == {1.0, 2.0} and r["n_payments"].isna().any()
+    two = paid[paid["n_payments"] == 2.0].iloc[0]
+    assert two["amount_btc"] == pytest.approx(1.5) and two["amount_usd"] == pytest.approx(13500.0)
+    assert two["first_seen"] == "2020-05-20T18:40:00Z" and two["last_seen"] == "2020-05-21T18:40:00Z"
+    c = meta[(meta["feed"] == "cryptoscamdb") & (meta["currency"] == "BTC")]
+    assert (c["subcategory"] == "Fake ICO").all() and c["url"].str.startswith("http://").all()
+
+
+def test_sdn_names_reach_the_actor_label(mock_raw):
+    """An OFAC hit is labelled with the SDN entity, and one entity's wallets share a cluster."""
+    from bfp.attribute import ActorClustererImpl, build_feed_context
+    from bfp.contracts import FeedHit
+    from bfp.data.feeds import load_feeds
+
+    feeds, meta = load_feeds(mock_raw["feeds"])
+    ctx = build_feed_context(meta.astype(object).where(meta.notna(), None).to_dict("records"))
+    ofac = meta[(meta["feed"] == "ofac") & (meta["currency"] == "XBT")]
+    name = ofac["family"].value_counts().index[0]
+    wallets = sorted(ofac.loc[ofac["family"] == name, "address"])
+    b = GraphBuilderImpl()
+    g = b.build(mock_raw["elliptic++wallets"], BuildConfig(dataset="elliptic++wallets"))
+    clusters = ActorClustererImpl(context=ctx, link_on_graph=False).cluster(
+        [FeedHit(wallet=w, feed="ofac", feed_key=w) for w in wallets], g)
+    assert [(c.label, c.wallets) for c in clusters] == [(name, wallets)]
+
+
 def test_wallet_labels_come_from_the_classes_file(mock_raw):
     raw = mock_raw["elliptic++wallets"]
     assert "class" not in pd.read_csv(os.path.join(raw, "wallets_features.csv"), nrows=1).columns

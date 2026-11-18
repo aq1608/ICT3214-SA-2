@@ -122,7 +122,7 @@ def test_monitor_investigation_end_to_end(tmp_path):
              **{a: "peel_cash_out" for a in g.addresses if a.startswith("bcrt1qpeel")}}
     write_json(str(tmp_path / "ground_truth.json"), {"campaigns": [{"id": "c1", "roles": roles}]})
 
-    mon = LiveMonitor(rpc=None, live_dir=str(tmp_path), log=lambda *_: None)
+    mon = LiveMonitor(rpc=None, live_dir=str(tmp_path), model_path=None, log=lambda *_: None)
     mon.graph = g
     mon.detector.graph = g
     mon._load_feed()
@@ -158,3 +158,140 @@ def test_monitor_investigation_end_to_end(tmp_path):
     assert any(r["role"] == "normal" and r["illicit"] == "0" for r in rows)
     with open(tmp_path / "dataset_payments.csv", encoding="utf-8") as fh:
         assert sum(1 for _ in csv.DictReader(fh)) == g.num_edges
+
+
+# --------------------------------------------------------------------------- #
+# trained detector (bfp.chain.learned) + its place in the monitor
+# --------------------------------------------------------------------------- #
+def _labelled_rows(n_scenarios: int = 6):
+    """Model-view rows + labels from several independent scenarios (no feed needed)."""
+    from bfp.chain.learned import model_view
+
+    xs, ys = [], []
+    for _ in range(n_scenarios):
+        g, users, path, mules, cons = _scenario()
+        bad = {g.id_of[a] for a in [*path, *mules, cons]}
+        bad |= {i for i, a in enumerate(g.addresses) if a.startswith("bcrt1qpeel")}
+        xs.append(model_view(g.features(), g.neighbour_features()))
+        ys.append(np.array([int(i in bad) for i in range(g.num_nodes)]))
+    return np.concatenate(xs), np.concatenate(ys)
+
+
+def test_neighbour_features_describe_the_senders():
+    from bfp.chain.graph import NEIGHBOUR_FEATURES
+
+    g, users, path, mules, cons = _scenario()
+    f = {n: i for i, n in enumerate(NEIGHBOUR_FEATURES)}
+    nbr = g.neighbour_features()
+    assert nbr.shape == (g.num_nodes, len(NEIGHBOUR_FEATURES))
+    # a mule has done nothing yet, but the address that paid it fanned out to 6
+    assert all(nbr[g.id_of[m], f["nbr_max_fanout"]] == 6 for m in mules)
+    # the consolidation address was paid by 6 addresses that each swept
+    assert nbr[g.id_of[cons], f["nbr_swept"]] == 6
+    # a peeled-off output was paid by a peel-chain address
+    peel = next(i for i, a in enumerate(g.addresses) if a.startswith("bcrt1qpeel"))
+    assert nbr[peel, f["nbr_max_peel_len"]] >= 1
+    # never paid by anyone (the miner's coinbase address): neutral row
+    miner = next(i for i, a in enumerate(g.addresses) if a.startswith("bcrt1qminer"))
+    assert list(nbr[miner]) == [0.0, 0.0, 99.0, 0.0]
+
+
+def test_trained_detector_uses_no_cti_feature_and_generalises(tmp_path):
+    from bfp.chain.learned import CTI_FEATURES, MODEL_FEATURES, LearnedChainDetector
+
+    assert not set(CTI_FEATURES) & set(MODEL_FEATURES)
+    x, y = _labelled_rows()
+    det = LearnedChainDetector().fit(x, y)
+    # a fresh chain it has never seen, with NO address on any feed
+    g, users, path, mules, cons = _scenario()
+    det.graph = g
+    assert not g.listed
+    bad = det.score([g.id_of[a] for a in [*path[1:], *mules, cons]])
+    good = det.score([g.id_of[u] for u in users])
+    assert (bad >= det.threshold).mean() >= 0.8, bad
+    assert (good < det.threshold).mean() >= 0.9, good
+    # listing an address changes nothing: the model cannot see the feed
+    before = det.score(range(g.num_nodes))
+    g.set_listed({path[0]: "ransomwhere"})
+    assert np.allclose(before, det.score(range(g.num_nodes)))   # parallel trees: float order
+    expl = det.explain(g.id_of[mules[0]])
+    assert expl and {"feature", "label", "value", "contribution"} <= set(expl[0])
+    # round trip
+    path_ = det.save(str(tmp_path / "m.pkl"))
+    again = LearnedChainDetector.load(path_, graph=g)
+    assert np.allclose(again.score(range(g.num_nodes)), det.score(range(g.num_nodes)))
+    with pytest.raises(RuntimeError):
+        LearnedChainDetector().score_view(x[:2])
+
+
+def test_monitor_uses_the_trained_model_and_reports_both_detectors(tmp_path):
+    """No feed entry at all: the rules miss the campaign, the trained model flags it."""
+    import csv
+    import json
+
+    from bfp.chain._io import write_json
+    from bfp.chain.learned import LearnedChainDetector
+    from bfp.chain.monitor import LiveMonitor
+
+    x, y = _labelled_rows()
+    det = LearnedChainDetector().fit(x, y)
+    det.meta = {"train_rows": len(y), "train_campaigns": 6}
+    model_path = det.save(str(tmp_path / "chain_model.pkl"))
+
+    g, users, path, mules, cons = _scenario()
+    roles = {path[0]: "ransom_address", **{a: f"peel_hop_{i}" for i, a in enumerate(path[1:], 1)},
+             **{m: "mule" for m in mules}, cons: "consolidation"}
+    write_json(str(tmp_path / "ground_truth.json"), {"campaigns": [{"id": "c1", "roles": roles}]})
+
+    mon = LiveMonitor(rpc=None, live_dir=str(tmp_path), model_path=model_path,
+                      log=lambda *_: None)
+    assert mon.model is not None
+    mon.graph = g
+    mon.detector.graph = g
+    mon.model.graph = g
+    mon._load_feed()
+    mon.detector.fit_anomaly()
+    ids = list(range(g.num_nodes))
+    mon._score_with_model(ids, g.height)
+    mon._snapshot(ids, g.height)
+    mon._publish()
+
+    state = json.loads((tmp_path / "state.json").read_text())
+    assert state["model"]["id"] == "chain_trained_rf" and state["model"]["train_campaigns"] == 6
+    by = state["metrics"]["by_detector"]
+    assert set(by) == {"rules", "model", "either"}
+    assert by["model"]["true_positives"] >= 8          # most of the 11 attacker addresses
+    assert by["model"]["true_positives"] > by["rules"]["true_positives"]
+    assert state["metrics"]["by_role"]["mule"]["flagged_model"] == len(mules)
+    alerts = json.loads((tmp_path / "alerts.json").read_text())
+    mule = next(a for a in alerts if a["address"] == mules[0])
+    assert "model" in mule["detected_by"] and mule["model_explanation"]
+    assert "## Trained model" in mule["report_md"] and "## Detected by" in mule["report_md"]
+    # the run is exported as training data: features as scored + ground truth
+    with open(tmp_path / "dataset_snapshots.csv", encoding="utf-8") as fh:
+        snaps = list(csv.DictReader(fh))
+    assert len(snaps) == g.num_nodes
+    assert {"height", "address", "role", "campaign", "illicit", "nbr_max_fanout",
+            "max_fanout"} <= set(snaps[0])
+    assert next(r for r in snaps if r["address"] == mules[0])["campaign"] == "c1"
+
+
+def test_feed_delay_hides_an_entry_until_it_is_due(tmp_path):
+    from bfp.chain._io import write_json
+    from bfp.chain.monitor import LiveMonitor
+
+    g, users, path, mules, cons = _scenario()
+    write_json(str(tmp_path / "demo_feed.json"), {"entries": [
+        {"feed": "ransomwhere", "address": path[0], "family": "DemoLocker (simulated)",
+         "category": "ransomware", "listed_at_height": g.height - 2}]})
+    late = LiveMonitor(rpc=None, live_dir=str(tmp_path), model_path=None, feed_delay=10,
+                       log=lambda *_: None)
+    late.graph = g
+    assert late._load_feed() is False and not g.listed          # not published yet
+    g.height += 8                                               # ... 10 blocks after the ransom
+    assert late._load_feed() is True and list(g.listed) == [path[0]]
+    assert late._load_feed() is False                           # nothing new
+    g.height -= 8
+    now = LiveMonitor(rpc=None, live_dir=str(tmp_path), model_path=None, log=lambda *_: None)
+    now.graph = g
+    assert now._load_feed() is True                             # no delay: listed at once

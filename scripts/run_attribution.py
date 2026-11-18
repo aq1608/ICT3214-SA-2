@@ -5,7 +5,9 @@ maps ATT&CK techniques, exports STIX 2.1 bundles and writes the attribution
 coverage numbers for the evaluation.
 
     python scripts/run_attribution.py                      # labels stand in for the detector
-    python scripts/run_attribution.py --scores scores.npy  # P(illicit) per wallet node
+    python scripts/run_attribution.py --scores scores.npy  # P(illicit) per wallet node;
+                                                           # threshold = the wallet detector's
+                                                           # validation-tuned one
     python scripts/run_attribution.py --reports 20         # + forensic reports (needs --scores)
 
 Inputs (Member 1, see docs/DATA.md section 9): artifacts/wallets/graph,
@@ -42,11 +44,78 @@ from bfp.data.address import AddressCanonicalizerImpl, load_address_index  # noq
 from bfp.explain import ForensicReporterImpl, FundFlowTracerImpl, save_report  # noqa: E402
 
 
+def wallet_threshold(root: str) -> tuple[float, str]:
+    """The wallet detector's validation-tuned threshold, or 0.5 when it was never saved."""
+    path = os.path.join(root, "results_wallets", "wallet_graphsage.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            thr = json.load(f).get("threshold")
+    except (OSError, ValueError):
+        thr = None
+    if thr is None:
+        return 0.5, "default 0.5: no tuned threshold saved, run train_wallet_detector.py"
+    return float(thr), "tuned on validation by train_wallet_detector.py"
+
+
+def actor_details(feed_path: str, clusters, labels: dict, flagged: set) -> dict:
+    """What the CTI feeds say about each named actor's wallets, per ``actor_id``.
+
+    Feeds, category, OFAC programmes / entity type, Ransomwhere payments (count, BTC,
+    USD, first / last date), CryptoScamDB subcategory / URL, plus how many of the
+    wallets the detector flagged and their Elliptic++ labels. Empty when the feed
+    table is missing.
+    """
+    import pandas as pd
+
+    try:
+        feeds = pd.read_parquet(feed_path)
+    except (OSError, ValueError):
+        return {}
+
+    def uniq(rows, col):
+        if col not in rows:
+            return []
+        return sorted({str(v) for v in rows[col].dropna() if str(v).strip()})
+
+    def total(rows, col):
+        v = rows[col].dropna() if col in rows else []
+        return float(v.sum()) if len(v) else None
+
+    names = {1: "illicit", 0: "licit", -1: "unknown"}
+    out = {}
+    for c in clusters:
+        rows = feeds[feeds["address"].isin(c.wallets)]
+        programs = sorted({p.strip() for v in uniq(rows, "programs") for p in v.split(";")
+                           if p.strip()})
+        first, last = uniq(rows, "first_seen"), uniq(rows, "last_seen")
+        wl = [names.get(labels.get(w, -1), "unknown") for w in c.wallets]
+        n_pay = total(rows, "n_payments")
+        out[c.actor_id] = {
+            "feeds": uniq(rows, "feed"),
+            "categories": uniq(rows, "category"),
+            "entity_types": uniq(rows, "entity_type"),
+            "programs": programs,
+            "subcategories": uniq(rows, "subcategory"),
+            "urls": uniq(rows, "url"),
+            "n_payments": None if n_pay is None else int(n_pay),
+            "amount_btc": total(rows, "amount_btc"),
+            "amount_usd": total(rows, "amount_usd"),
+            "first_seen": first[0] if first else None,
+            "last_seen": last[-1] if last else None,
+            "wallets_flagged": len(flagged & set(c.wallets)),
+            "wallet_labels": {k: wl.count(k) for k in ("illicit", "licit", "unknown")},
+        }
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--artifacts", default="artifacts")
     ap.add_argument("--scores", help=".npy of P(illicit) per wallet node (detector output)")
-    ap.add_argument("--threshold", type=float, default=0.5)
+    ap.add_argument("--threshold", type=float, default=None,
+                    help="score cut-off for a flagged wallet. Default: the threshold the wallet "
+                         "detector tuned on validation (results_wallets/wallet_graphsage.json), "
+                         "0.5 only if that file is missing")
     ap.add_argument("--max-unattributed-stix", type=int, default=20,
                     help="STIX bundles for the N largest unattributed clusters (all attributed ones)")
     ap.add_argument("--reports", type=int, default=0, help="forensic reports for N flagged wallets")
@@ -56,6 +125,9 @@ def main() -> int:
     args = ap.parse_args()
 
     root = args.artifacts
+    threshold_source = "given on the command line"
+    if args.threshold is None:
+        args.threshold, threshold_source = wallet_threshold(root)
     out = os.path.join(root, "reports", "attribution")
     os.makedirs(os.path.join(out, "stix"), exist_ok=True)
 
@@ -69,7 +141,8 @@ def main() -> int:
         if scores.shape != (graph.num_nodes,):
             raise SystemExit(f"--scores must have shape ({graph.num_nodes},), got {scores.shape}")
         flagged_nodes = np.flatnonzero(scores >= args.threshold)
-        source = f"detector scores {args.scores} at threshold {args.threshold}"
+        source = (f"detector scores {args.scores} at threshold {args.threshold:.4f} "
+                  f"({threshold_source})")
     else:
         scores = None
         flagged_nodes = np.flatnonzero(graph.labels == 1)
@@ -98,6 +171,8 @@ def main() -> int:
     cov = dict(coverage_report(flagged, hits, clusters, feed_wallets_in_graph=len(feed_listed)))
     cov.update({
         "flag_source": source,
+        "threshold": float(args.threshold),
+        "graph_wallets": int(graph.num_nodes),
         "matcher": matcher.last_report,
         "clusterer": clusterer.last_report,
         "feed_wallet_labels": {"illicit": int(sum(v == 1 for v in feed_label.values())),
@@ -110,7 +185,10 @@ def main() -> int:
     with open(os.path.join(out, "coverage.json"), "w", encoding="utf-8") as f:
         json.dump(cov, f, indent=2, sort_keys=True, default=int)
     with open(os.path.join(out, "clusters.json"), "w", encoding="utf-8") as f:
-        json.dump([asdict(c) for c in attributed] +
+        # named actors carry what the feeds say about them (dashboard + report tables)
+        details = actor_details(os.path.join(root, "feed_addresses.parquet"), attributed,
+                                {a: int(v) for a, v in feed_label.items()}, flagged_set)
+        json.dump([{**asdict(c), **details.get(c.actor_id, {})} for c in attributed] +
                   [asdict(c) for c in unattributed[: args.max_unattributed_stix]],
                   f, indent=2, sort_keys=True)
 

@@ -22,7 +22,8 @@ import numpy as np
 
 from bfp.contracts import AddressIndex, GraphArtifacts
 
-__all__ = ["LiveAddressGraph", "FEATURES", "NO_TAINT", "PEEL_SMALL_FRACTION", "canon"]
+__all__ = ["LiveAddressGraph", "FEATURES", "NEIGHBOUR_FEATURES", "NO_TAINT",
+           "PEEL_SMALL_FRACTION", "canon"]
 
 #: Feature order of ``LiveAddressGraph.features()`` / ``GraphArtifacts.node_features``.
 FEATURES: tuple[str, ...] = (
@@ -38,6 +39,15 @@ FEATURES: tuple[str, ...] = (
     "sweep",            # 1 if it ever moved everything to a single address
     "taint_hops",       # hops downstream of a CTI-listed address (99 = none)
     "dirty_share",      # share of received value tracing back to a listed address (haircut taint)
+)
+#: One-hop context of an address: what the addresses that paid it look like.
+#: Kept apart from ``FEATURES`` (whose width the rule detector and the exported
+#: ``GraphArtifacts`` rely on); used by the trained detector (``bfp.chain.learned``).
+NEIGHBOUR_FEATURES: tuple[str, ...] = (
+    "nbr_max_peel_len",  # longest peel chain among its senders (0 = none)
+    "nbr_max_fanout",    # widest single-payment fan-out among its senders
+    "nbr_min_hold",      # fastest receive -> spend turnaround among its senders (99 = n/a)
+    "nbr_swept",         # how many of its senders swept everything onward
 )
 NO_TAINT = 99
 NEVER = 99
@@ -271,6 +281,22 @@ class LiveAddressGraph:
                          s.peel_len, 1.0 if s.sweep else 0.0, int(self._taint[int(i)]),
                          float(self._dirty[int(i)]) if int(i) < len(self._dirty) else 0.0))
         return np.asarray(rows, dtype=np.float32).reshape(-1, len(FEATURES))
+
+    def neighbour_features(self, node_ids: Iterable[int] | None = None) -> np.ndarray:
+        """Sender context per address, columns as in :data:`NEIGHBOUR_FEATURES`.
+
+        Behaviour only - nothing here depends on the CTI feed.
+        """
+        ids = range(self.num_nodes) if node_ids is None else node_ids
+        rows = []
+        for i in ids:
+            senders = [self._a[j] for j in self._a[int(i)].senders]
+            if not senders:
+                rows.append((0.0, 0.0, float(NEVER), 0.0))
+                continue
+            rows.append((max(s.peel_len for s in senders), max(s.max_fanout for s in senders),
+                         min(s.min_hold for s in senders), sum(1 for s in senders if s.sweep)))
+        return np.asarray(rows, dtype=np.float32).reshape(-1, len(NEIGHBOUR_FEATURES))
 
     def first_height(self, nid: int) -> int:
         return int(self._a[nid].first_height)

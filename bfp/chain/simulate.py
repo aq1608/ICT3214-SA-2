@@ -192,7 +192,7 @@ class Simulator:
         self._role(ransom, "ransom_address")
         self._publish_feed(ransom, height)
         self._event("ransom", f"victim paid {btc(amount)} BTC ransom to {ransom[:16]}... "
-                    f"(listed in simulated Ransomwhere feed)", [txid], illicit=True)
+                    f"(reported to the simulated Ransomwhere feed)", [txid], illicit=True)
         self._save_ground_truth()
 
     def _publish_feed(self, address: str, height: int) -> None:
@@ -326,7 +326,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--attack-every", type=int, default=int(os.environ.get("BFP_ATTACK_EVERY", 40)),
                     help="repeat a campaign every N rounds (0 = never)")
     ap.add_argument("--rounds", type=int, default=0, help="stop after N rounds (0 = forever)")
-    ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--seed", type=int, default=int(os.environ.get("BFP_SEED", 42)),
+                    help="traffic + campaign randomness; use a different seed for the "
+                         "session that generates training data than for the demo")
     args = ap.parse_args(argv)
     Simulator(BitcoinRPC(), interval_s=args.interval, seed=args.seed,
               attack_at=args.attack_at, attack_every=args.attack_every).run(args.rounds)

@@ -22,7 +22,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN pip install --no-cache-dir torch==2.13.0 \
         --index-url https://download.pytorch.org/whl/cpu
 
-# 2) the rest of the pinned stack (includes streamlit for the dashboard).
+# 2) the rest of the pinned stack (includes streamlit for the dashboard and SDV +
+#    matplotlib for the synthetic-data step; there is no separate synth image).
 COPY requirements.lock ./
 RUN pip install --no-cache-dir -r requirements.lock
 

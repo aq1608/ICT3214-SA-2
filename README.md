@@ -5,10 +5,13 @@ An explainable ML pipeline: **Detect -> Attribute -> Explain** on the Bitcoin
 transaction graph, with threat-intelligence attribution, synthetic-data
 augmentation, real-time streaming, and a dashboard.
 
-> This repo is currently a **skeleton**. Every member fills in the stubs for
-> their package. The shared `bfp.contracts` package is already implemented -
-> import from it, do not edit it without telling the team (it is the contract
-> everyone depends on).
+> **Start with [`docs/USER_MANUAL.md`](docs/USER_MANUAL.md)**: install, run the
+> dashboard and the live demo, what every page shows, and how to reproduce every
+> number. The rest of this README is the team's working document (package layout,
+> ownership, checklist).
+>
+> The shared `bfp.contracts` package is the contract every other package depends
+> on: import from it, and do not edit it without telling the team.
 >
 > This folder (`ICT3214-SA-2/`) is the repository root. All paths below are
 > relative to it, and all commands are run from here (it already contains
@@ -44,15 +47,24 @@ pytest                           # contracts tests pass; member tests are skippe
 If `python` is not a full CPython on your machine, use your interpreter
 explicitly, e.g. `py -3.11 -m venv .venv` on Windows.
 
-## Run with Docker (reproducible, once implemented)
+## Run with Docker (reproducible)
 
-A CPU-only `Dockerfile` and `docker-compose.yml` are scaffolded for a one-command
-run. Member 6 fills `requirements.lock` with a pinned, tested dependency set and
-uncomments the lock install in the `Dockerfile`. Then, from the repository root:
+One CPU-only image (`Dockerfile`, pinned by `requirements.lock`) runs everything:
 
 ```bash
-docker compose up            # `demo` regenerates artifacts/, `dashboard` serves on :8501
+powershell -ExecutionPolicy Bypass -File scripts\docker.ps1 start   # everything, opens the dashboard
+docker compose up            # batch demo + dashboard only (no live chain), on :8501
 ```
+
+Rebuild every batch result from the raw data with `scripts/reproduce.sh` (inside
+the image; see the user manual, section 5). The one project image includes
+everything, the synthetic-data libraries (SDV, matplotlib) too.
+
+**Data.** Both graphs are built from the public Elliptic++ files
+(`configs/default.yaml`: `dataset: elliptic++`): the same 203,769 transactions,
+links, labels and time steps as the Kaggle Elliptic release, plus 17
+de-anonymised features, so the build needs no Kaggle login.
+`data/raw/MANIFEST.json` lists every raw file the build reads.
 
 Keep the venv route above as well - markers may not have Docker.
 
@@ -63,6 +75,13 @@ traffic and an on-demand ransomware laundering campaign (peel chain → fan-out 
 sweep → exchange cash-out). A monitor scores every block live through the
 existing scorer, attribution, STIX, fund-flow and report stages, shown on the
 dashboard's **Live chain** page. No real funds; the CTI entry is simulated.
+
+Two detectors score every address: hand-written **rules** (laundering typologies
++ closeness to a CTI-listed address) and a **trained model**, a Random Forest
+fitted on labelled data that a separate simulation generated
+(`scripts\docker.ps1 train-live`, `scripts/train_chain_detector.py`). The model
+sees behaviour only, never the feed, so it still flags a campaign when the feed
+is late (`BFP_FEED_DELAY`).
 
 ```bash
 powershell -ExecutionPolicy Bypass -File scripts\docker.ps1 start   # batch demo + dashboard + live chain
@@ -92,13 +111,20 @@ bfp/
   attribute/   Member 5  - feed matching, actor clustering, ATT&CK, STIX 2.1
   explain/     Member 5  - SubgraphX/GNNExplainer, fund-flow tracing, forensic report, offline queue
   stream/      Member 6  - streaming sliding-window scorer
-  dashboard/   Member 6  - Streamlit app (app.py shell + pages.py: overview, model_comparison,
-                           live_stream, entity_investigation, fund_flow_view,
-                           synthetic_validation, downloads)
+  chain/       live demo - regtest RPC client, incremental address graph, rule detector,
+                           trained detector (learned.py), simulator, monitor
+  dashboard/   Member 6  - Streamlit app: app.py (shell + navigation), common.py (artifact
+                           loaders, glossary, helpers), views/ (one module per page:
+                           overview, models, stream, synth, entities, wallets, feeds, live,
+                           control, reproduce), pages.py (re-exports all of it)
 configs/       default.yaml (seed, data, split cut points, address/synth/stream/explain settings)
 scripts/       demo.py (one-command reproducible demo), fetch_data.py (download datasets + feeds),
-               build_data.py (Member 1 rebuild), run_synth.py (Member 2 generate + validate)
-docs/          DATA.md (Member 1), SYNTH.md (Member 2), report/section_III_data.md
+               build_data.py (Member 1 rebuild), run_synth.py (Member 2 generate + validate),
+               train_detect.py, train_wallet_detector.py, run_attribution.py,
+               train_chain_detector.py (live-chain model), reproduce.sh (all batch steps),
+               docker.ps1 / docker.sh (start | stop | train-live)
+docs/          USER_MANUAL.md (start here), DATA.md (Member 1), SYNTH.md (Member 2),
+               ATTRIBUTION.md (Member 5), LIVE_DEMO.md, report/section_III_data.md
 artifacts/     generated outputs (graph/, splits/, checkpoints/, synth/, results/, reports/) - gitignored
 tests/         conftest fixtures + per-package property tests (skipped until implemented)
 Dockerfile, docker-compose.yml, requirements.lock   reproducible-run scaffolding
