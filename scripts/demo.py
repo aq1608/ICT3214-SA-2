@@ -232,6 +232,9 @@ def main() -> int:
                     help="where to write reports/, stream/ and results/curves/ "
                          "(default: the --artifacts root)")
     ap.add_argument("--detector", default="random_forest")
+    ap.add_argument("--config", default="configs/default.yaml",
+                    help="training data + refit protocol (detect.train_graph / train_split / "
+                         "refit_train_val), the same as scripts/train_detect.py")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--max-reports", type=int, default=25)
     ap.add_argument("--max-cti-reports", type=int, default=12,
@@ -312,10 +315,30 @@ def main() -> int:
               file=sys.stderr)
 
     # --- detect ----------------------------------------------------------- #
-    _progress(f"4/7 training the {args.detector} detector")
+    # Trained exactly like scripts/train_detect.py: on the configured training graph
+    # (SMOTE-augmented by default; same node ids as the real graph, synthetic rows in
+    # train only), refit on train+val when configured. Everything after this scores
+    # and explains the REAL graph.
+    from bfp.detect.compare import fit_select_refit, training_setup
+
+    setup = training_setup(args.config, args.artifacts)
+    _progress(f"4/7 training the {args.detector} detector ({setup['note']}"
+              f"{'; refit on train+val' if setup['refit'] else ''})")
     try:
+        if os.path.normpath(setup["graph"]) == os.path.normpath(graph_dir):
+            train_graph, train_split = graph, split
+        else:
+            train_graph = dio.load_graph(setup["graph"])
+            train_split = dio.load_split(setup["split"])
+            n = graph.num_nodes
+            if not (np.array_equal(train_graph.node_features[:n], graph.node_features)
+                    and np.array_equal(train_split.test_nodes, split.test_nodes)):
+                raise ValueError(f"{setup['graph']} is not the real graph plus appended "
+                                 "training rows; rebuild it (scripts/run_synth.py)")
         det = _winning_detector(args.detector)
-        det.fit(graph, split, class_weights=_class_weights(graph, split))
+        fit_select_refit(det, train_graph, train_split,
+                         class_weights=_class_weights(train_graph, train_split),
+                         refit=setup["refit"])
     except Exception as exc:
         print(f"FAILED [detect/{args.detector}]: {exc}", file=sys.stderr)
         return 1
@@ -370,6 +393,7 @@ def main() -> int:
     summary = {
         "detector": args.detector, "seed": args.seed, "fingerprint": fp,
         "threshold": thr,
+        "training_data": setup["note"], "refit_train_val": setup["refit"],
         # reports for the detector's top alerts, and of those how many a feed names
         "flagged_reports": n_flagged,
         "attributed": sum(1 for r in reports if int(r.node_id) not in cti_set

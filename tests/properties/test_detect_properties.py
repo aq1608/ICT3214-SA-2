@@ -19,10 +19,13 @@ pytest.importorskip("torch_geometric")
 
 from bfp.contracts import GraphArtifacts, Provenance
 from bfp.detect import (
+    GatV2Detector,
+    GcnDetector,
     GraphSageDetector,
     RandomForestDetector,
     SubgraphContrastiveDetector,
     TemporalGnnDetector,
+    TunedRandomForestDetector,
     WalletGraphSageDetector,
 )
 
@@ -32,6 +35,11 @@ FACTORIES = {
     "temporal_gnn": lambda: TemporalGnnDetector(hidden_dim=16, heads=2, epochs=5),
     "subgraph_contrastive": lambda: SubgraphContrastiveDetector(hidden_dim=16, epochs=5),
     "wallet_graphsage": lambda: WalletGraphSageDetector(hidden_dim=16, epochs=5),
+    "gcn": lambda: GcnDetector(hidden_dim=16, epochs=5, grad_clip=2.0, lr_schedule=True),
+    "gat": lambda: GatV2Detector(hidden_dim=16, heads=2, epochs=5),
+    "gat_rolling": lambda: GatV2Detector(hidden_dim=16, heads=2, window=1, window_epochs=3),
+    "random_forest_tuned": lambda: TunedRandomForestDetector(
+        grid={"trees": [(10, None)], "recency_half_life": [None, 2.0]}),
 }
 
 _FITTED: dict = {}

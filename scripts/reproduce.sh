@@ -24,6 +24,7 @@ export MKL_NUM_THREADS="${MKL_NUM_THREADS:-$OMP_NUM_THREADS}"
 
 STEPS="${*:-data synth train augment wallets attribution demo}"
 GENERATORS="${GENERATORS:-smote graphsmote ctgan tvae digress}"
+CORE_MODELS="random_forest isolation_forest graphsage temporal_gnn subgraph_contrastive"
 
 want() { case " $STEPS " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 say() { printf '\n==== %s ====\n' "$1"; }
@@ -40,17 +41,22 @@ if want synth; then
 fi
 
 if want train; then
-    say "3/7 train: five detectors, winner chosen on validation"
+    say "3/7 train: every detector, winner chosen on validation"
+    # headline: training data + refit protocol from configs/default.yaml (detect:)
     python scripts/train_detect.py
+    # real-data, train-only baseline for the augmentation + feature-set comparisons
+    # (the five core detectors, the same roster as the augment step)
+    python scripts/train_detect.py --graph artifacts/graph --split artifacts/splits \
+        --no-refit --results artifacts/results_real --checkpoints= --models $CORE_MODELS
 fi
 
 if want augment; then
-    say "4/7 augment: every detector retrained on each augmented graph"
+    say "4/7 augment: the core detectors retrained on each augmented graph"
     for g in $GENERATORS; do
         if [ -d "artifacts/synth/$g/graph" ]; then
             python scripts/train_detect.py --graph "artifacts/synth/$g/graph" \
                 --split "artifacts/synth/$g/splits" --results "artifacts/results_aug/$g" \
-                --checkpoints=
+                --no-refit --checkpoints= --models $CORE_MODELS
         else
             echo "skip $g: artifacts/synth/$g/graph not found (run the synth step)"
         fi

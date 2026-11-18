@@ -2,8 +2,48 @@
   "model_id": "random_forest",
   "class": "bfp.detect.baseline.RandomForestDetector",
   "selected_on": "val_auprc",
-  "val_auprc": 0.9752489606667887,
-  "test_auprc": 0.7186699354189017,
-  "test_best_f1": 0.7191780821917808,
-  "threshold": 0.5
+  "val_auprc": 0.9856770780244996,
+  "test_auprc": 0.8028546820897454,
+  "test_best_f1": 0.8077123501823866,
+  "threshold": 0.5,
+  "refit_train_val": true,
+  "f1_at_threshold": 0.7508571428571429,
+  "per_period": {
+    "35-42": {
+      "n": 9983,
+      "n_illicit": 914,
+      "flagged": 655,
+      "tp": 654,
+      "fp": 1,
+      "fn": 260,
+      "precision": 0.9984732824427481,
+      "recall": 0.7155361050328227,
+      "f1": 0.8336520076481835,
+      "auprc": 0.9224386463444767
+    },
+    "43-49": {
+      "n": 6687,
+      "n_illicit": 169,
+      "flagged": 12,
+      "tp": 3,
+      "fp": 9,
+      "fn": 166,
+      "precision": 0.25,
+      "recall": 0.01775147928994083,
+      "f1": 0.03314917127071824,
+      "auprc": 0.04997713241170635
+    },
+    "49": {
+      "n": 476,
+      "n_illicit": 56,
+      "flagged": 2,
+      "tp": 1,
+      "fp": 1,
+      "fn": 55,
+      "precision": 0.5,
+      "recall": 0.017857142857142856,
+      "f1": 0.03448275862068965,
+      "auprc": 0.27215283656478445
+    }
+  }
 }

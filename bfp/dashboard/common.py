@@ -17,10 +17,15 @@ REPORTS = f"{ARTIFACTS}/reports"
 # readable model names for display (ids stay the artifact file stems)
 MODEL_NAMES = {
     "random_forest": "Random Forest",
+    "random_forest_tuned": "Random Forest (tuned, recency-weighted)",
     "isolation_forest": "Isolation Forest",
     "graphsage": "GraphSAGE",
     "temporal_gnn": "Temporal GNN",
     "subgraph_contrastive": "Subgraph-contrastive GNN",
+    "gcn": "GCN",
+    "gat": "GATv2",
+    "gcn_rolling": "GCN (sliding window)",
+    "gat_rolling": "GATv2 (sliding window)",
 }
 UNSUPERVISED = {"isolation_forest"}
 
@@ -73,6 +78,16 @@ def load_results(results_dir: str = f"{ARTIFACTS}/results") -> dict[str, dict]:
     for p in sorted(glob.glob(os.path.join(results_dir, "*.json"))):
         out[os.path.splitext(os.path.basename(p))[0]] = _load_json(p)
     return out
+
+
+def load_real_baseline() -> dict[str, dict]:
+    """Detectors trained on real data only, steps 1-29, no refit (``results_real/``).
+
+    The "real only" reference for the synthetic-augmentation and feature-set
+    comparisons, which were run the same way. Empty when it has not been built;
+    callers then fall back to ``results/``.
+    """
+    return load_results(f"{ARTIFACTS}/results_real")
 
 
 def load_data_report() -> dict | None:
@@ -410,7 +425,8 @@ GLOSSARY = {
                                  "dark markets). Licit = legitimate (exchanges, wallets, miners). "
                                  "Unknown = never labelled.",
     "Time step": "Elliptic is cut into 49 snapshots about two weeks apart. Steps 1-29 train the "
-                 "models, 30-34 tune them, 35-49 test them on data they have never seen.",
+                 "models and 30-34 choose between them; the chosen models are then refit on "
+                 "1-34 and tested on 35-49, data they have never seen.",
     "Risk score": "A number from 0 to 1 that a detector gives each item. Higher = more suspicious.",
     "Threshold": "The cut-off on the risk score. Anything at or above it becomes an alert.",
     "Alert / flagged": "An item whose risk score crossed the threshold.",

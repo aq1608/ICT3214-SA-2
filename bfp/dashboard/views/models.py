@@ -1,16 +1,22 @@
-"""Model comparison page: the five detectors, validation vs test, PR curves."""
+"""Model comparison page: every detector, validation vs test, per-step results, PR curves."""
 from __future__ import annotations
 
 from ..common import (
-    ARTIFACTS, UNSUPERVISED, _best_operating_point, _guide, _name, _st, load_curves, load_results,
-    select_winner,
+    ARTIFACTS, UNSUPERVISED, _best_operating_point, _guide, _name, _st, load_curves,
+    load_real_baseline, load_results, select_winner,
 )
 
 
 HOW_MODELS = """
-**What is compared.** Five detectors, all trained on time steps 1-29, compared on the validation
-steps 30-34 (that is how the ★ selected detector is chosen) and then reported on the test steps
-35-49. Choosing on the test set would make the test score look better than it really is.
+**What is compared.** Every detector: the Random Forest (plain, and tuned on validation with
+recency weighting), Isolation Forest, GraphSAGE, the Temporal and Subgraph-contrastive GNNs, and
+GCN and GATv2 (each also trained with a sliding window, as in Chia et al. 2026). Each is first
+trained on time steps 1-29 and compared on the
+validation steps 30-34 (that is how the ★ selected detector is chosen). Each is then refit on
+steps 1-34 with the settings validation chose, as in the original Elliptic paper, and reported on
+the test steps 35-49. The test set is never used to choose anything: choosing on it would make
+the test score look better than it really is. The line under the page title says what data the
+models were trained on.
 
 **Bar chart.** Blue = AUPRC (quality over every threshold), orange = best F1 (quality at the
 single best threshold). Longer bars are better; 1.0 is perfect. Dashed lines are the F1 scores
@@ -92,6 +98,74 @@ def _feature_ablation(st, results: dict) -> None:
             "Δ test AUPRC": st.column_config.NumberColumn(format="%+.4f")})
 
 
+def per_step_rows(results: dict) -> list[dict]:
+    """Long table of per-test-step metrics at each model's own threshold."""
+    rows = []
+    for mid, r in results.items():
+        for s in r.get("per_step") or []:
+            rows.append({"model": mid, "step": int(s["step"]), "F1": s.get("f1"),
+                         "Recall": s.get("recall"), "Precision": s.get("precision"),
+                         "illicit": s.get("n_illicit"), "caught": s.get("tp"),
+                         "false alarms": s.get("fp")})
+    return rows
+
+
+def per_period_rows(results: dict) -> list[dict]:
+    """Per model: illicit F1 at its threshold before / after the shutdown and at step 49."""
+    rows = []
+    for mid, r in results.items():
+        pp = r.get("per_period") or {}
+        if not pp:
+            continue
+        row = {"model": mid}
+        for name, label in (("35-42", "Steps 35-42"), ("43-49", "Steps 43-49"),
+                            ("49", "Step 49 only")):
+            p = pp.get(name) or {}
+            row[f"{label} F1"] = p.get("f1")
+            row[f"{label} caught"] = (f"{p['tp']}/{p['n_illicit']}" if p else None)
+        rows.append(row)
+    return rows
+
+
+def _per_step(st, results: dict) -> None:
+    """How each detector holds up step by step through the test period."""
+    import altair as alt
+    import pandas as pd
+
+    rows = per_step_rows(results)
+    if not rows:
+        return
+    st.subheader("Step by step through the test period")
+    df = pd.DataFrame(rows)
+    df = df[~df["model"].isin(UNSUPERVISED)]
+    df["Model"] = df["model"].map(_name)
+    metric = st.segmented_control("Per-step metric", ["F1", "Recall", "Precision"],
+                                  default="Recall", key="step_metric") or "Recall"
+    line = alt.Chart(df).mark_line(point=True).encode(
+        x=alt.X("step:O", title="Time step"),
+        y=alt.Y(f"{metric}:Q", scale=alt.Scale(domain=[0, 1])),
+        color="Model:N",
+        tooltip=["Model", "step", alt.Tooltip(f"{metric}:Q", format=".3f"), "illicit",
+                 "caught", "false alarms"])
+    shutdown = alt.Chart(pd.DataFrame({"step": [43]})).mark_rule(
+        strokeDash=[4, 4], color="#adbac7").encode(x="step:O")
+    st.altair_chart((line + shutdown).properties(height=300), use_container_width=True)
+    st.caption("Each detector at its own threshold, one point per test step. Dashed line: the "
+               "dark-market shutdown (step 43), after which every detector misses most illicit "
+               "transactions.")
+    pr = per_period_rows(results)
+    if pr:
+        pdf = pd.DataFrame(pr)
+        pdf["model"] = pdf["model"].map(_name)
+        st.dataframe(pdf, hide_index=True, use_container_width=True, column_config={
+            c: st.column_config.NumberColumn(format="%.3f") for c in pdf.columns
+            if c.endswith(" F1")})
+        st.caption("*Step 49 only* is the whole test set in Chia et al. (2026), who report GATv2 "
+                   "F1 0.84 there. That paper's three models were not tested on the same "
+                   "transactions, and step 49 has few illicit transactions, so compare with care. "
+                   "Steps 35-49 match Weber et al. (2019).")
+
+
 def model_comparison() -> None:
     """Measured vs published AUPRC / F1 across detectors (Requirement 5.3)."""
     st = _st()
@@ -120,6 +194,13 @@ def model_comparison() -> None:
                     + (", so the result is in line with published work" if near else ""))
         msg += "."
     _guide(st, HOW_MODELS, msg)
+    data_note = next((r.get("training_data") for r in results.values()
+                      if r.get("training_data")), None)
+    refit = any(r.get("refit_train_val") for r in results.values())
+    st.caption(f"Training data: {data_note or 'real data only'}. "
+               + ("Validation AUPRC is from the models fitted on steps 1-29; test results are "
+                  "from the same models refit on steps 1-34." if refit else
+                  "Models fitted on steps 1-29 only (no refit before the test)."))
 
     rows, curves, published = [], [], {}
     for mid, r in results.items():
@@ -195,7 +276,10 @@ def model_comparison() -> None:
         st.caption("Isolation Forest is an unsupervised anomaly baseline (no labels "
                    "used in training), so its low AUPRC is expected.")
 
-    _feature_ablation(st, results)
+    # results_features_all/ is a real-data, train-only run: compare like with like
+    _feature_ablation(st, load_real_baseline() or results)
+
+    _per_step(st, results)
 
     if curves:
         st.subheader("Precision / recall vs threshold")

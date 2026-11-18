@@ -30,12 +30,22 @@ class RandomForestDetector(BaseDetector):
         n_estimators: int = 200,
         max_depth: int | None = None,
         random_state: int = 42,
+        recency_half_life: float | None = None,
     ) -> None:
         super().__init__(threshold=threshold)
         self.n_estimators = n_estimators
         self.max_depth = max_depth
         self.random_state = random_state
+        # Temporal sample weighting (Chia et al. 2026): a row's weight halves for
+        # every `recency_half_life` time steps it lies before the newest train step.
+        self.recency_half_life = recency_half_life
         self._pos_col: int | None = None
+
+    def _row_weights(self, train, rows: np.ndarray) -> np.ndarray | None:
+        if not self.recency_half_life:
+            return None
+        ts = np.asarray(train.time_step, dtype=np.float64)[rows]
+        return 0.5 ** ((ts.max() - ts) / float(self.recency_half_life))
 
     def _extra_state(self) -> dict:
         return {"_pos_col": self._pos_col}
@@ -106,3 +116,66 @@ class IsolationForestDetector(BaseDetector):
         # then squash to [0, 1] with a logistic map (monotonic, contract-safe).
         anomaly = -self._model.score_samples(X)
         return 1.0 / (1.0 + np.exp(-anomaly))
+
+#: Validation grid for TunedRandomForestDetector: (n_estimators, max_depth) pairs -
+#: ours (200, unlimited) and Chia et al. 2026's (300, 30) - times recency half-lives
+#: in time steps (None = no recency weighting).
+RF_GRID = {
+    "trees": [(200, None), (300, 30)],
+    "recency_half_life": [None, 10.0, 5.0, 3.0],
+}
+
+
+class TunedRandomForestDetector(RandomForestDetector):
+    """Random Forest whose size and recency weighting are chosen on validation.
+
+    When ``fit`` gets a split with a labelled validation set (both classes), it
+    trains one forest per grid point on the train nodes, keeps the one with the
+    best validation illicit AUPRC and remembers its settings in ``best_params_``.
+    Without validation (the train+val refit) it trains once with ``best_params_``.
+    The test split is never used.
+    """
+
+    model_id = "random_forest_tuned"
+
+    def __init__(self, threshold: float = 0.5, random_state: int = 42,
+                 grid: dict | None = None) -> None:
+        super().__init__(threshold=threshold, random_state=random_state)
+        self.grid = grid or RF_GRID
+        self.best_params_: dict | None = None
+        self.grid_results_: list[dict] = []
+
+    def _extra_state(self) -> dict:
+        return {**super()._extra_state(), "best_params_": self.best_params_,
+                "grid_results_": self.grid_results_}
+
+    def _apply(self, params: dict) -> None:
+        self.n_estimators = int(params["n_estimators"])
+        self.max_depth = params["max_depth"]
+        self.recency_half_life = params["recency_half_life"]
+
+    def fit(self, train, split, class_weights=None) -> None:
+        from sklearn.metrics import average_precision_score
+
+        labels = np.asarray(train.labels)
+        val = np.asarray(split.val_nodes, dtype=np.int64)
+        val = val[labels[val] != -1]
+        if val.size == 0 or len(np.unique(labels[val])) < 2:
+            if self.best_params_:
+                self._apply(self.best_params_)
+            super().fit(train, split, class_weights=class_weights)
+            return
+
+        best = None
+        self.grid_results_ = []
+        for n_est, depth in self.grid["trees"]:
+            for hl in self.grid["recency_half_life"]:
+                params = {"n_estimators": n_est, "max_depth": depth, "recency_half_life": hl}
+                self._apply(params)
+                super().fit(train, split, class_weights=class_weights)
+                auprc = float(average_precision_score(labels[val], self.score(val)))
+                self.grid_results_.append({**params, "val_auprc": auprc})
+                if best is None or auprc > best[0]:
+                    best = (auprc, params, self._model, self._pos_col)
+        _, self.best_params_, self._model, self._pos_col = best
+        self._apply(self.best_params_)

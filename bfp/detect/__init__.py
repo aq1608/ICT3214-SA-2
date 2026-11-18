@@ -3,8 +3,9 @@
 Four detectors of increasing structural awareness, all behind one interface,
 plus the model comparison that selects the winning detector.
 """
-from .baseline import IsolationForestDetector, RandomForestDetector
+from .baseline import IsolationForestDetector, RandomForestDetector, TunedRandomForestDetector
 from .compare import compare_models, load_winner
+from .gat import GatV2Detector, GcnDetector
 from .graphsage import GraphSageDetector
 from .results import (
     PUBLISHED_BENCHMARKS,
@@ -18,8 +19,11 @@ from .wallet import WalletGraphSageDetector
 
 __all__ = [
     "RandomForestDetector",
+    "TunedRandomForestDetector",
     "IsolationForestDetector",
     "GraphSageDetector",
+    "GatV2Detector",
+    "GcnDetector",
     "TemporalGnnDetector",
     "SubgraphContrastiveDetector",
     "WalletGraphSageDetector",
@@ -29,4 +33,4 @@ __all__ = [
     "load_result",
     "load_all_results",
     "PUBLISHED_BENCHMARKS",
-]
+]

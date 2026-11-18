@@ -22,11 +22,15 @@ REPRO_STEPS = [
     ("3. Generate + validate synthetic data", "python scripts/run_synth.py",
      "artifacts/synth/<generator>/ + validation_report.json + plots"),
     ("4. Train + compare detectors", "python scripts/train_detect.py",
-     "artifacts/results/, checkpoints/ (winner chosen on validation), results/curves/"),
+     "artifacts/results/, checkpoints/ (winner chosen on validation), results/curves/. "
+     "Trains on the data `detect.train_graph` names in configs/default.yaml (SMOTE-augmented) "
+     "and refits on train+val before the test. The real-data, train-only baseline: "
+     "`python scripts/train_detect.py --graph artifacts/graph --split artifacts/splits "
+     "--no-refit --results artifacts/results_real --checkpoints=`"),
     ("5. Detectors on synthetic-augmented data",
      "python scripts/train_detect.py --graph artifacts/synth/graphsmote/graph "
-     "--split artifacts/synth/graphsmote/splits --results artifacts/results_aug/graphsmote "
-     "--checkpoints=",
+     "--split artifacts/synth/graphsmote/splits --no-refit "
+     "--results artifacts/results_aug/graphsmote --checkpoints=",
      "artifacts/results_aug/<generator>/ (repeat for digress, smote ...)"),
     ("6. Wallet detector", "python scripts/train_wallet_detector.py",
      "artifacts/results_wallets/ (with the validation-tuned threshold), scores_wallets.npy"),
@@ -53,6 +57,7 @@ REPRO_ARTIFACTS = [
     ("Synthetic-data report", f"{ARTIFACTS}/synth/validation_report.json"),
     ("Detector results", f"{ARTIFACTS}/results/random_forest.json"),
     ("Selected detector", f"{ARTIFACTS}/checkpoints/winner.json"),
+    ("Real-data baseline results", f"{ARTIFACTS}/results_real/random_forest.json"),
     ("Augmented-data results", f"{ARTIFACTS}/results_aug"),
     ("Wallet detector", f"{ARTIFACTS}/results_wallets/wallet_graphsage.json"),
     ("Attribution coverage", f"{REPORTS}/attribution/coverage.json"),

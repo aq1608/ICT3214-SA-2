@@ -77,8 +77,15 @@ class BaseDetector:
             cw = np.asarray(class_weights, dtype=np.float64)
             # class_weights indexed by class label {0, 1}
             sample_weight = cw[y]
+        extra = self._row_weights(train, known)
+        if extra is not None:
+            sample_weight = extra if sample_weight is None else sample_weight * extra
 
         self._fit_model(X, y, sample_weight)
+
+    def _row_weights(self, train: GraphArtifacts, rows: np.ndarray) -> np.ndarray | None:
+        """Optional per-row training weights (e.g. recency). Default: none."""
+        return None
 
     def score(self, node_ids: Sequence[int]) -> np.ndarray:
         """Return P(illicit) in [0, 1] for each node id, in input order."""
@@ -171,4 +178,4 @@ class BaseDetector:
 
     def _predict_proba(self, X: np.ndarray) -> np.ndarray:
         """Return P(illicit) for each row of X."""
-        raise NotImplementedError(f"bfp.detect.{self.model_id}._predict_proba")
+        raise NotImplementedError(f"bfp.detect.{self.model_id}._predict_proba")

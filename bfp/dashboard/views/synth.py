@@ -6,7 +6,8 @@ import os
 import re
 
 from ..common import (
-    ARTIFACTS, _guide, _name, _st, load_results, load_synth_report, method_name, pass_mark,
+    ARTIFACTS, _guide, _name, _st, load_real_baseline, load_results, load_synth_report,
+    method_name, pass_mark,
 )
 
 
@@ -179,7 +180,9 @@ def _augmentation_results(st) -> None:
     import pandas as pd
 
     st.subheader("Does synthetic data help the real detectors?")
-    real, aug = load_results(), load_augmented_results()
+    # the augmented runs are train-only (no refit), so compare with the real-data run made
+    # the same way; fall back to results/ when results_real/ has not been built
+    real, aug = load_real_baseline() or load_results(), load_augmented_results()
     if not aug:
         st.caption("Not measured yet. Train every detector on an augmented graph, e.g. "
                    "`python scripts/train_detect.py --graph artifacts/synth/graphsmote/graph "
@@ -202,7 +205,9 @@ def _augmentation_results(st) -> None:
         best, worst = synth_rows.iloc[-1], synth_rows.iloc[0]
         st.caption(
             "Every detector retrained with synthetic illicit examples added to its *training* "
-            "data only; validation and test stay 100% real, so the bars are directly comparable. "
+            "data only; validation and test stay 100% real, so the bars are directly comparable "
+            "(all trained on steps 1-29, no refit). Model comparison says which training data "
+            "and protocol the headline results use. "
             f"Biggest gain: **{best['model']} {best['training data']}** "
             f"({best['Δ test AUPRC']:+.3f} AUPRC); biggest loss: **{worst['model']} "
             f"{worst['training data']}** ({worst['Δ test AUPRC']:+.3f}).")
