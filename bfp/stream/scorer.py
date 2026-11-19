@@ -21,7 +21,9 @@ import time
 from dataclasses import dataclass
 from typing import Callable, Mapping, Sequence
 
-__all__ = ["TxEvent", "StreamingScorerImpl", "OutOfOrderError"]
+__all__ = ["TxEvent", "StreamingScorerImpl", "OutOfOrderError", "WINDOW_UNITS"]
+
+WINDOW_UNITS = ("time_steps", "seconds")
 
 
 class OutOfOrderError(ValueError):
@@ -47,9 +49,15 @@ class StreamingScorerImpl:
         operating_threshold: float = 0.5,
         on_alert: Callable[[int, float], None] | None = None,
         degraded_interval_factor: int = 2,
+        window_unit: str = "time_steps",
     ) -> None:
         if window_size <= 0:
             raise ValueError("window_size must be positive")
+        if window_unit not in WINDOW_UNITS:
+            raise ValueError(f"window_unit must be one of {WINDOW_UNITS}, got {window_unit!r}")
+        # `time` on every TxEvent is in this unit: an Elliptic time step, or a
+        # Unix timestamp in seconds for a real per-event-timestamp source.
+        self.window_unit = window_unit
         self.detector = detector
         self.window_size = int(window_size)
         self.latency_budget_ms = int(latency_budget_ms)
@@ -64,17 +72,52 @@ class StreamingScorerImpl:
         self.degraded: bool = False
         self.last_latency_ms: float = 0.0
 
+    @classmethod
+    def from_config(
+        cls,
+        detector,
+        cfg: Mapping | None,
+        on_alert: Callable[[int, float], None] | None = None,
+        **overrides,
+    ) -> "StreamingScorerImpl":
+        """Build a scorer from the ``stream:`` block of ``configs/default.yaml``.
+
+        Accepts the whole config dict or just its ``stream`` section. The window
+        size is taken from ``window_steps`` or ``window_size_seconds`` depending
+        on ``window_unit``. Keyword ``overrides`` win over the config.
+        """
+        cfg = dict(cfg or {})
+        st = dict(cfg.get("stream", cfg))
+        unit = st.get("window_unit", "time_steps")
+        size = (st.get("window_size_seconds", 3600) if unit == "seconds"
+                else st.get("window_steps", 3))
+        kwargs = dict(
+            window_size=int(size),
+            window_unit=unit,
+            latency_budget_ms=int(st.get("latency_budget_ms", 2000)),
+            operating_threshold=float(st.get("operating_threshold", 0.5)),
+            on_alert=on_alert,
+        )
+        kwargs.update(overrides)
+        return cls(detector, **kwargs)
+
     # ----- ingest -----
     def ingest(self, events: Sequence[TxEvent]) -> None:
         """Append events in non-decreasing time order; evict stale ones.
 
-        Raises OutOfOrderError on an event earlier than the stream clock; the
-        window state is left unchanged for the rejected event.
+        Raises OutOfOrderError on an event earlier than the stream clock (or
+        earlier than a preceding event in the same batch). The batch is
+        validated before anything is applied, so a rejected batch leaves the
+        window state exactly as it was.
         """
+        events = list(events)
+        clock = self._clock
         for ev in events:
-            if self._clock is not None and ev.time < self._clock:
+            if clock is not None and ev.time < clock:
                 raise OutOfOrderError(
-                    f"event time {ev.time} < stream clock {self._clock}")
+                    f"event time {ev.time} < stream clock {clock}")
+            clock = ev.time
+        for ev in events:
             self._clock = ev.time if self._clock is None else max(self._clock, ev.time)
             self._buffer.append(ev)
             self._touched.add(int(ev.node_id))
