@@ -141,7 +141,28 @@ class GraphSageDetector(BaseDetector):
         return self._finalize_scores(raw, expected_len=ids.size)
 
     def score_graph(self, graph: GraphArtifacts) -> np.ndarray:
-        return self.score(range(int(graph.num_nodes)))
+        """Run the trained model on ``graph`` itself and score every node in it.
+
+        Unlike ``score`` (an index into the fit-time cache), this does a fresh
+        forward pass over the given graph's features and edges, so explainers
+        can score perturbed subgraphs. The input graph is never mutated.
+        """
+        import torch
+
+        if self._model is None:
+            raise RuntimeError(f"{self.model_id}: score_graph called before fit")
+        n = int(graph.num_nodes)
+        if n == 0:
+            return np.empty((0,), dtype=np.float64)
+        feats = np.array(graph.node_features, dtype=np.float32, copy=True)
+        if feats.ndim != 2 or feats.shape[1] != self._in_dim:
+            raise ValueError(
+                f"{self.model_id}: expected {self._in_dim} features per node, "
+                f"got shape {feats.shape}"
+            )
+        ei = np.array(graph.edge_index, dtype=np.int64, copy=True).reshape(2, -1)
+        raw = self._compute_scores(self._model, torch.from_numpy(feats), torch.from_numpy(ei))
+        return self._finalize_scores(raw, expected_len=n)
 
     def _compute_scores(self, model, x, ei) -> np.ndarray:
         """Full-graph forward pass -> P(illicit) per node (deterministic, no grad)."""

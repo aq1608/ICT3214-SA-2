@@ -233,8 +233,10 @@ def _write_feeds(path: str, rng, addresses) -> str:
     tron = b58check(bytes([0x41]) + rng.integers(0, 256, size=20, dtype=np.uint8).tobytes())
 
     def sdn_entry(uid: int, program: str, currency: str, address: str) -> str:
+        # two addresses share each mock entity, as real SDN entries list several wallets
         return f"""  <sdnEntry>
     <uid>{uid}</uid>
+    <lastName>MOCK SANCTIONED ENTITY {(uid - 36000) // 2}</lastName>
     <sdnType>Entity</sdnType>
     <programList><program>{program}</program></programList>
     <idList>
@@ -265,13 +267,18 @@ def _write_feeds(path: str, rng, addresses) -> str:
     with open(os.path.join(path, "ransomwhere_export.json"), "w", encoding="utf-8") as f:
         json.dump({"result": [
             {"address": a, "blockchain": "bitcoin", "family": families[i % len(families)],
-             "balance": 0, "createdAt": "2026-01-01T00:00:00.000Z"}
+             "balance": 0, "createdAt": "2026-01-01T00:00:00.000Z",
+             # amount in satoshi, time in Unix seconds, like the real export
+             "transactions": [{"hash": f"{i:02x}{j:02x}" * 16, "time": 1590000000 + 86400 * j,
+                               "amount": 50_000_000 * (j + 1), "amountUSD": 4500.0 * (j + 1)}
+                              for j in range(i % 3)]}
             for i, a in enumerate(ransom)]}, f, indent=1)
 
     scam = pool[13:16] + fresh[9:]
     lines = ["# mock CryptoScamDB blacklist"]
     for i, a in enumerate(scam):
-        lines += [f"- name: mock-scam-{i}", "  category: Scamming", "  subcategory: Fake ICO",
+        lines += [f"- name: mock-scam-{i}", f"  url: http://mock-scam-{i}.example",
+                  "  category: Scamming", "  subcategory: Fake ICO",
                   "  addresses:", "    BTC:", f"    - {a}"]
     # CryptoScamDB really does list Ethereum addresses alongside Bitcoin ones,
     # and most of its entries have no addresses at all

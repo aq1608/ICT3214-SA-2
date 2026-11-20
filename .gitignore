@@ -38,3 +38,6 @@ kaggle.json
 Thumbs.db
 desktop.ini
 
+
+# Snapshot of artifacts/ taken before the Elliptic++ rebuild
+artifacts_backup_*/

@@ -4,6 +4,9 @@ Multi-page app surfacing the pipeline on PRECOMPUTED artifacts only - the
 dashboard never trains or scores live. Run with:
     streamlit run bfp/dashboard/app.py
 
+The sidebar follows the pipeline: start at the Overview, then Detect, then
+Attribute & explain, then the live demo; the admin pages come last.
+
 Keep module import side-effect free; all UI work happens inside main().
 See Requirements 12.1, 12.2.
 """
@@ -16,39 +19,36 @@ from bfp.dashboard import pages
 PAGES = {
     "Overview": pages.overview,
     "Model comparison": pages.model_comparison,
-    "Live stream": pages.live_stream,
+    "Stream replay": pages.live_stream,
+    "Synthetic data": pages.synthetic_validation,
     "Entity investigation": pages.entity_investigation,
-    "Fund-flow / explanation": pages.fund_flow_view,
-    "Synthetic-data validation": pages.synthetic_validation,
-    "Downloads": pages.downloads,
+    "Wallets & actors": pages.wallets,
+    "Threat feeds": pages.threat_feeds,
     "Live chain": pages.live_chain,
-    "Wallets": pages.wallets,
-    "Reproduce": pages.reproduce,
     "Demo control": pages.demo_control,
+    "Reproduce": pages.reproduce,
 }
 
 ICONS = {
     "Overview": ":material/dashboard:",
     "Model comparison": ":material/leaderboard:",
-    "Live stream": ":material/stream:",
+    "Stream replay": ":material/replay:",
+    "Synthetic data": ":material/science:",
     "Entity investigation": ":material/person_search:",
-    "Fund-flow / explanation": ":material/hub:",
-    "Synthetic-data validation": ":material/science:",
-    "Downloads": ":material/download:",
+    "Wallets & actors": ":material/account_balance_wallet:",
+    "Threat feeds": ":material/rss_feed:",
     "Live chain": ":material/currency_bitcoin:",
-    "Wallets": ":material/account_balance_wallet:",
-    "Reproduce": ":material/replay:",
     "Demo control": ":material/settings_remote:",
+    "Reproduce": ":material/terminal:",
 }
 
-
-# sidebar grouping (every PAGES label appears exactly once)
+# sidebar grouping, in pipeline order (every PAGES label appears exactly once)
 SECTIONS = {
-    "Detect": ["Overview", "Model comparison", "Live stream"],
-    "Attribute & explain": ["Entity investigation", "Fund-flow / explanation", "Wallets",
-                            "Downloads"],
-    "Data": ["Synthetic-data validation", "Reproduce"],
-    "Live demo": ["Live chain", "Demo control"],
+    "Start here": ["Overview"],
+    "1 · Detect": ["Model comparison", "Stream replay", "Synthetic data"],
+    "2 · Attribute & explain": ["Entity investigation", "Wallets & actors", "Threat feeds"],
+    "3 · Live demo": ["Live chain"],
+    "Admin": ["Demo control", "Reproduce"],
 }
 
 

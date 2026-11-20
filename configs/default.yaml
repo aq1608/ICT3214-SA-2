@@ -6,12 +6,22 @@ seed: 42
 data:
   # Member 1. Build with:  python scripts/build_data.py --config configs/default.yaml
   # dataset: elliptic | elliptic++ | elliptic++wallets | elliptic2
-  dataset: elliptic
+  # elliptic++ = the same 203,769 transactions, edges, labels and time steps as the
+  # Kaggle Elliptic release (so results stay comparable with Weber et al.), plus 17
+  # de-anonymised features (BTC amounts, fees, size, address counts). It comes from
+  # the public Elliptic++ folder, so the whole build is reproducible without a Kaggle
+  # login. `elliptic` still works if you place the Kaggle files in data/raw/elliptic.
+  dataset: elliptic++
   raw_dir: data/raw          # Kaggle / Google-Drive folders unzipped here (searched recursively)
   feeds_dir: data/raw/feeds  # OFAC / Ransomwhere / CryptoScamDB files (see scripts/fetch_data.py)
   out_dir: artifacts         # -> artifacts/graph, artifacts/splits, artifacts/address_index.parquet
   # all | local (Weber "LF", 93 local feats) | elliptic (Weber "AF", 165 feats; drops Elliptic++ extras)
-  feature_set: all
+  # elliptic = the 165 features of the original release, so results are like-for-like with
+  # Weber et al. (2019). `all` adds Elliptic++'s 17 de-anonymised features (182); measured
+  # here, they lower the Random Forest's test AUPRC (0.72 -> 0.70) and GraphSAGE's, and help
+  # the temporal and subgraph-contrastive GNNs:
+  # see artifacts/results_features_all/ and the Model comparison page.
+  feature_set: elliptic
   normalize: auto            # auto | none | zscore | log1p_zscore (stats fitted on t <= t_train_end)
 
 split:
@@ -34,6 +44,23 @@ address:
   strict_address_format: false
 
 detect:
+  # Training data + protocol for the headline results (scripts/train_detect.py, scripts/demo.py).
+  # train_graph/train_split: the SMOTE-augmented graph = the real graph + 4,958 synthetic
+  #   illicit rows added to train only (validation and test stay 100% real, same node ids).
+  #   Measured: it lifts the Random Forest's test AUPRC (results_aug/smote). Use
+  #   artifacts/graph + artifacts/splits for real data only.
+  # refit_train_val: pick each model + its settings on validation (fit on steps 1-29), then
+  #   refit it on train+val (steps 1-34) before the test, as Weber et al. (2019) did.
+  #   Early-stopped GNNs rerun for their best epoch count (and replay their learning-rate
+  #   cuts); a threshold tuned on validation is carried over as the share of validation
+  #   nodes it flagged, not as a raw score.
+  # The model roster (scripts/train_detect.py FACTORIES) also has GCN and GATv2, their
+  #   sliding-window variants and a validation-tuned, recency-weighted Random Forest
+  #   (Chia et al. 2026); comparison.md adds F1 per test period (35-42, 43-49, 49).
+  # The real-data, train-only baseline goes to artifacts/results_real/.
+  train_graph: artifacts/synth/smote/graph
+  train_split: artifacts/synth/smote/splits
+  refit_train_val: true
   # Placeholder hyperparameters - owners (Members 3 & 4) refine these.
   random_forest:
     n_estimators: 200

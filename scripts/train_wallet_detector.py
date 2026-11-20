@@ -6,13 +6,22 @@ through the shared EvaluatorImpl, and writes:
 
     artifacts/scores_wallets.npy                    P(illicit) per wallet node (N,)
     artifacts/checkpoints/wallet_graphsage.pkl      detector for the explainers
-    artifacts/results_wallets/wallet_graphsage.json EvaluationResult (kept apart from
-                                                    artifacts/results/, which the
-                                                    dashboard ranks as transaction models)
+    artifacts/results_wallets/wallet_graphsage.json EvaluationResult + val AUPRC + the
+                                                    operating threshold tuned on the
+                                                    VALIDATION wallets and what it flags
+                                                    (kept apart from artifacts/results/,
+                                                    which the dashboard ranks as
+                                                    transaction models)
+    artifacts/results_wallets/curves/wallet_graphsage.json  PR curve + confusion matrix
+
+The threshold is the F1-best point on the validation wallets (steps 30-34), never
+0.5 by default: at 0.5 this detector flags a large share of all wallets, because
+its class-weighted loss pushes scores up. Everything downstream (attribution
+coverage, the dashboard) reads the tuned threshold from the result JSON.
 
 Member 5 then runs:
-    python scripts/run_attribution.py --scores artifacts/scores_wallets.npy \
-        --threshold <printed threshold> --reports 20
+    python scripts/run_attribution.py --scores artifacts/scores_wallets.npy --reports 20
+    (it reads the tuned threshold from the result JSON)
 
 Usage:
     python scripts/train_wallet_detector.py
@@ -60,16 +69,36 @@ def main() -> int:
     test_ids = np.asarray(split.test_nodes, dtype=np.int64)
     test_ids = test_ids[graph.labels[test_ids] != -1]
     y_true = graph.labels[test_ids].astype(np.int64)
-    res = EvaluatorImpl().evaluate(y_true, det.score(test_ids), model_id=det.model_id)
-    save_result(res, args.results)
+    test_scores = det.score(test_ids)
+    res = EvaluatorImpl().evaluate(y_true, test_scores, model_id=det.model_id)
 
     scores = det.score(range(graph.num_nodes))
+    thr = float(det.threshold)
+    flagged_all = scores >= thr
+    known = graph.labels != -1
+    save_result(res, args.results, extra={
+        "val_auprc": det.val_auprc_,
+        "threshold": thr,
+        "threshold_selected_on": "validation F1 (steps 30-34)",
+        # what the operating threshold does on the whole wallet graph
+        "flagged_wallets": int(flagged_all.sum()),
+        "flag_rate": float(flagged_all.mean()),
+        "flag_rate_at_0.5": float((scores >= 0.5).mean()),
+        "illicit_share_of_labelled": float((graph.labels[known] == 1).mean()),
+    })
+    try:  # PR curve + confusion matrix for the dashboard (never fatal)
+        from bfp.eval.curves import pr_curve_summary, save_curve
+
+        save_curve(pr_curve_summary(y_true, test_scores, thr, model_id=det.model_id),
+                   args.results)
+    except Exception as exc:  # noqa: BLE001
+        print(f"(no PR curve: {exc})")
     os.makedirs(os.path.dirname(os.path.abspath(args.scores)), exist_ok=True)
     np.save(args.scores, scores.astype(np.float64))
     det.save(args.checkpoint)
 
-    flagged = int((scores >= det.threshold).sum())
-    test_pred = det.score(test_ids) >= det.threshold
+    flagged = int(flagged_all.sum())
+    test_pred = test_scores >= thr
     tp = int((test_pred & (y_true == 1)).sum())
     prec = tp / max(int(test_pred.sum()), 1)
     rec = tp / max(int((y_true == 1).sum()), 1)
@@ -79,8 +108,7 @@ def main() -> int:
           f"precision {prec:.4f} recall {rec:.4f} F1 {f1:.4f}")
     print(f"flagged wallets (all {graph.num_nodes:,}): {flagged:,}")
     print(f"wrote {args.scores}, {args.checkpoint}")
-    print(f"\nMember 5: python scripts/run_attribution.py --scores {args.scores} "
-          f"--threshold {det.threshold:.4f} --reports 20")
+    print(f"\nMember 5: python scripts/run_attribution.py --scores {args.scores} --reports 20")
     return 0
 
 

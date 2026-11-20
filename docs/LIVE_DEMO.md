@@ -40,9 +40,11 @@ bitcoind (regtest) ──RPC──► simulator   licit traffic + laundering cam
         │                       └─► artifacts/live/demo_feed.json   (simulated CTI listing)
         │                       └─► artifacts/live/ground_truth.json (who the attacker is)
         └──RPC──► monitor      new block → address graph → StreamingScorerImpl(ChainRiskDetector)
+                                + LearnedChainDetector (trained model, when its checkpoint exists)
                                 → FeedMatcher / ActorClusterer / ATT&CK / STIX (Member 5)
                                 → FundFlowTracer → ForensicReporter
                                 └─► artifacts/live/{state,alerts,graph,timeline,stix}.json
+                                └─► artifacts/live/dataset_{addresses,payments,snapshots}.csv
 dashboard ── reads artifacts/live/ ──► "Live chain" page (auto-refresh 3 s)
 ```
 
@@ -51,9 +53,11 @@ dashboard ── reads artifacts/live/ ──► "Live chain" page (auto-refresh
 | `bfp/chain/rpc.py` | Stdlib-only JSON-RPC client for bitcoind |
 | `bfp/chain/graph.py` | Incremental **address graph** (Elliptic++-wallet style) with 12 behavioural features per address |
 | `bfp/chain/detector.py` | `ChainRiskDetector`: AML typology rules + Isolation Forest. Implements the shared `DetectorInference` contract |
+| `bfp/chain/learned.py` | `LearnedChainDetector`: Random Forest trained on simulator-generated, labelled snapshots. Behaviour only, no CTI features. Same `DetectorInference` contract |
+| `scripts/train_chain_detector.py` | Trains it: split by campaign and block height, threshold tuned on validation campaigns, tested on later ones |
 | `bfp/chain/simulate.py` | Background traffic and the campaign state machine |
 | `bfp/chain/monitor.py` | Live composition root: reuses the existing stream, attribution, explain and report stages unchanged |
-| `bfp/dashboard/pages.py` → `live_chain` | Dashboard page |
+| `bfp/dashboard/views/live.py` → `live_chain` | Dashboard page |
 | `scripts/chain_simulate.py`, `chain_monitor.py`, `chain_ctl.py` | Entry points and the live control script |
 | `tests/test_chain.py` | Offline tests on hand-built blocks (no node needed) |
 
@@ -86,6 +90,32 @@ every score breaks down into named contributions:
 | `anomaly` | 0–0.8 | Isolation Forest, fitted on warm-up traffic, finds it unusual |
 
 `risk = sigmoid(-2.6 + Σ contributions)`, alert at ≥ 0.5.
+
+### The trained model (real-time detection with a model we trained)
+
+The rules above are written by hand and lean on the feed: `listed`, `taint` and
+`exposure` need a listed address to start from. `LearnedChainDetector` is the
+complement. It is **learned** from data the simulator generated, and it is given
+**behaviour only**.
+
+| | |
+|---|---|
+| Training data | One row per (address, block): the features exactly as the monitor saw them when it scored that address, labelled with the simulator's ground truth. Exported by every live session as `dataset_snapshots.csv` |
+| Features (14) | The address's own behaviour (the 10 non-CTI columns of the table above the rules use: payments in / out, BTC in / out, fastest turnaround, distinct senders / recipients, widest fan-out, peel-chain length, sweep) plus 4 one-hop features about the addresses that paid it (their longest peel chain, widest fan-out, fastest turnaround, how many swept). `taint_hops` and `dirty_share` are never given to it |
+| Why the one-hop features | A peeled-off output or a mule has done nothing yet when it first appears; the address that paid it has. They let the model judge an address the moment it receives |
+| Model | Random Forest, 300 trees, class-balanced |
+| Split | Campaigns ordered by first block: earliest ~60% train, next ~20% tune the threshold (address-level F1), last ~20% test. Rows are assigned by block height, so no test block is seen in training |
+| Separate session | Training runs on its own chain with simulator seed 7; the demo chain uses seed 42, so the model always scores traffic it was not trained on |
+| In the monitor | Scores the same sliding window as the rules. An address is alerted when either detector crosses its threshold; every alert records which one(s) fired, and `state.json` reports precision / recall for each detector alone |
+
+```bash
+powershell -ExecutionPolicy Bypass -File scripts\docker.ps1 train-live   # ~15 min, demo stopped
+```
+
+`BFP_FEED_DELAY=<blocks>` withholds each simulated feed entry for that many
+blocks after the ransom payment. With a delay longer than a campaign (12), the
+rules have nothing to trace from while the campaign runs, and the comparison on
+the Live chain page shows what the trained model catches from behaviour alone.
 
 ---
 
@@ -210,13 +240,50 @@ docker run --rm -v "${PWD}/tests:/app/tests" ict3214-sa-2:latest sh -c "pip inst
 | Per-block ingest + score latency | ~11 ms mean. One ~850 ms spike when the Isolation Forest is fitted; budget 2000 ms |
 | Test suite | 210 passed, 1 skipped (`-m "not slow"`), including 6 new live-chain tests |
 
+### Rules vs the trained model (16 Nov 2026)
+
+Training session: separate chain, simulator seed 7, 20 campaigns over 888 blocks,
+13,980 labelled snapshots of 6,706 addresses (`artifacts/results_live/`).
+Demo chain: seed 42, 11 completed campaigns, 518 blocks.
+
+| | Attacker addresses caught | False alarms | Precision | Recall |
+|---|---|---|---|---|
+| Trained model, held-out campaigns of its own session (4 campaigns) | 72 / 80 | 4 | 0.947 | 0.900 |
+| Trained model, demo chain (never seen, other seed) | 218 / 220 | 36 | 0.858 | 0.991 |
+| Rules + anomaly, demo chain | 220 / 220 | 0 | 1.000 | 1.000 |
+| Either (what the monitor alerts on), demo chain | 220 / 220 | 36 | 0.859 | 1.000 |
+
+Per stage on its own test campaigns the model caught every peel hop, mule and
+consolidation address, 15 of 20 peeled-off outputs and 1 of 4 ransom addresses.
+
+How to read it:
+
+- The model uses **no feed information**, so its recall is what behaviour alone
+  gives away. A ransom address looks like any other address until it spends,
+  which is why it is the stage the model misses and the feed catches.
+- Its **false alarms are ordinary wallets' change chains**: a wallet that pays a
+  small amount and sends the large remainder to a fresh change address, block
+  after block, has the same shape as a peel chain. The rules avoid them only
+  because they require a link to a listed address.
+- So the two are complementary, not competing: the rules are precise but depend
+  on the feed; the model needs no feed but pays for it in false alarms. With
+  `BFP_FEED_DELAY` set, the rules lose their anchor during a campaign and the
+  model is what still fires.
+- Block latency with both detectors: about 30 ms mean on this machine (budget
+  2000 ms).
+- The model has learned **this simulator's** campaigns, including their typical
+  amounts (`BTC received` is among its most important features). Nothing here
+  supports a claim about real chains.
+
 **Read this honestly in the report.** These numbers come from a simulation
 whose laundering typologies are the same ones the rules were written for, so
 1.00/1.00 shows the *pipeline* works end to end. It is **not** a real-world
 accuracy claim. Real chains have CoinJoins, exchange hot wallets, address reuse
 and much more noise. Real taint analysis also needs service clustering, so
 taint stops at exchanges. Our 6-hop cap is a crude stand-in for that. The
-benchmarked detection results are still the Elliptic ones (Members 3/4).
+benchmarked detection results are still the Elliptic ones (Members 3/4). The first table above was measured
+before the trained model was added; with it running, the monitor's combined
+precision is the 0.859 of the second table.
 
 ---
 

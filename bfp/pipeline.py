@@ -74,6 +74,7 @@ def run_pipeline_on(
     address_index: AddressIndex | None = None,
     feed_context: Mapping | None = None,
     node_wallets: Mapping[int, Sequence[str]] | None = None,
+    also_report: Sequence[int] = (),
 ) -> list[ForensicReport]:
     """Run Detect -> Attribute -> Explain -> Report on an in-memory graph.
 
@@ -81,6 +82,12 @@ def run_pipeline_on(
     (score >= threshold) test node, up to `cfg.max_reports`. `feed_context`
     (`bfp.attribute.load_feed_context`) adds feed families/categories so actors
     get named and ATT&CK-mapped.
+
+    `also_report`: extra node ids (any split) that get a report whatever their
+    score - e.g. the transactions that touch a CTI-listed wallet, so the
+    attribution stage is shown on real data even when the detector's top alerts
+    hit no feed. Their verdict still comes from their own score: a node below
+    the threshold is reported as LICIT, never promoted to an alert.
 
     Wallets of a node: when `graph` is the *transaction* graph its node ids are
     not wallet ids, so pass `node_wallets` (tx node id -> its input/output
@@ -109,6 +116,12 @@ def run_pipeline_on(
     order = np.argsort(-flagged_scores)[: cfg.max_reports]
     flagged = flagged[order]
     flagged_scores = flagged_scores[order]
+    extra = np.asarray([int(n) for n in dict.fromkeys(int(n) for n in also_report)
+                        if int(n) not in set(flagged.tolist())], dtype=np.int64)
+    if extra.size:
+        flagged = np.concatenate([flagged, extra])
+        flagged_scores = np.concatenate(
+            [flagged_scores, np.asarray(detector.score(extra), dtype=np.float64)])
 
     # 2) ATTRIBUTE (Member 5): match flagged wallets against the CTI feeds,
     #    cluster into actors, map ATT&CK. Without an address index every

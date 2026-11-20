@@ -18,14 +18,28 @@ and `artifacts/feed_addresses.parquet`. Writes `artifacts/reports/attribution/`
 (`coverage.json|md`, `clusters.json`, `stix/<actor_id>.json`) and, with
 `--reports`, `artifacts/reports/forensic/node_<id>.{md,json,stix.json}`.
 `--scores` is a `.npy` of P(illicit) per wallet node from the winning detector;
-reports need it because a verdict must come from a real risk score.
+reports need it because a verdict must come from a real risk score. "Flagged"
+means a score at or above the wallet detector's **validation-tuned threshold**,
+read from `artifacts/results_wallets/wallet_graphsage.json` (override with
+`--threshold`); 0.5 is used only if that file is missing.
+
+`clusters.json` also carries what the feeds say about each named actor: feeds,
+category, OFAC entity type and sanction programmes, Ransomwhere payment count /
+BTC / USD / first and last date, CryptoScamDB subcategory and URL, how many of
+its wallets were flagged, and their Elliptic++ labels. The dashboard's *Wallets
+& actors* and *Threat feeds* pages read it.
+
+The batch demo (`scripts/demo.py`) reports the detector's top alerts and, in
+addition, up to 12 transactions that send from or pay to a CTI-listed wallet
+(`--max-cti-reports`), whatever their score, so attribution is shown on real
+data. Their verdict still comes from their own score.
 
 ## 2. Attribution
 
 | Stage | Class | Rule |
 |---|---|---|
 | Feed match | `FeedMatcherImpl` | A hit iff the wallet's canonical key **byte-equals** an `address_index` row whose `feed_key` Member 1 built from checksum-validated feed entries. Unknown feed names, malformed rows and duplicate keys in the index are rejected (`SchemaError` / counted). Optional `feed_entries` cross-check. |
-| Clustering | `ActorClustererImpl` | (1) wallets the feeds tie to the same named actor (ransomware family / scam domain) merge; unnamed listings (`ofac-listed`) never merge on list membership alone. (2) Directly linked wallets merge **only if they carry the same label** - a feed label is never spread to a wallet the feed does not list. Unattributed clusters: `label=None`, `actor_id="unattributed-..."`. |
+| Clustering | `ActorClustererImpl` | (1) wallets the feeds tie to the same named actor (ransomware family / scam domain / OFAC SDN entity, e.g. `HYDRA MARKET`) merge; a listing with no name (`ofac-listed`) never merges on list membership alone. (2) Directly linked wallets merge **only if they carry the same label** - a feed label is never spread to a wallet the feed does not list. Unattributed clusters: `label=None`, `actor_id="unattributed-..."`. |
 | ATT&CK | `AttackMapperImpl` | Criteria on the feed category only: ransomware -> T1486 + T1657; phishing -> T1566 + T1657; scam -> T1657. OFAC listing alone -> none (legal status, not behaviour). No on-chain-only mappings: ATT&CK has no laundering technique. |
 | STIX 2.1 | `StixExporterImpl` | identity (producer) + threat-actor (`criminal`, or `unknown` when unattributed) + per wallet: `cryptocurrency-wallet` SCO, indicator, `indicates` relationship + per technique: attack-pattern, `uses` relationship. UUIDv5 ids (deterministic); `validate_bundle` checks structure and refs, then `stix2.parse`. Invalid -> `StixValidationError`, never written. |
 

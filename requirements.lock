@@ -29,6 +29,32 @@ torch-geometric==2.8.1
 # --- dashboard (Member 6) ---
 streamlit==1.40.2          # dashboard-only; the light Dockerfile.dashboard also installs this
 
+# --- synthetic data (Member 2): CTGAN / TVAE via SDV, validation plots ---
+# Part of the one project image (there is no separate synth image). These are the
+# exact versions pip resolved with the core pins above (`pip check` clean).
+sdv==2.2.0
+ctgan==0.13.0
+copulas==0.15.0
+deepecho==0.9.0
+rdt==2.1.0
+sdmetrics==0.33.0
+matplotlib==3.9.2
+contourpy==1.3.3
+cycler==0.12.1
+fonttools==4.68.0
+kiwisolver==1.5.1
+plotly==7.1.0
+graphviz==0.21
+Faker==40.54.0
+cloudpickle==3.1.2
+platformdirs==4.14.5
+boto3==1.44.3
+botocore==1.44.3
+s3transfer==0.19.3
+jmespath==1.1.0
+six==1.17.0
+python-dateutil==2.9.0.post0   # botocore needs <3; pandas is fine with 2.9
+
 # --- test ---
 pytest==7.4.3
 hypothesis==6.170.14
@@ -37,7 +63,6 @@ hypothesis==6.170.14
 # OPTIONAL extras, not required to run the demo or the dashboard. Pin once a
 # working version is confirmed on the target machine:
 #
-#   synthetic data (Member 2, CTGAN/TVAE):  sdv==1.17.1  matplotlib==3.9.2
 #   attribution strict STIX validation:     stix2==3.0.1   (export works without it)
 #   temporal stack (torch-geometric-temporal): needs torch ~2.1-2.3 + matching
 #     torch-sparse wheels; NOT compatible with torch 2.13. The Temporal GNN and

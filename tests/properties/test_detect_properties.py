@@ -6,8 +6,6 @@ finite score per node, each in [0, 1], and never mutates the input graph.
 
 Detectors are fitted once on the mock graph; hypothesis then generates the
 graphs to score (this is what explainers and the streaming scorer do).
-GraphSageDetector (Member 3) is not listed yet: its ``score_graph`` still
-returns the scores cached at fit time, so it cannot score a different graph.
 """
 from __future__ import annotations
 
@@ -21,17 +19,27 @@ pytest.importorskip("torch_geometric")
 
 from bfp.contracts import GraphArtifacts, Provenance
 from bfp.detect import (
+    GatV2Detector,
+    GcnDetector,
+    GraphSageDetector,
     RandomForestDetector,
     SubgraphContrastiveDetector,
     TemporalGnnDetector,
+    TunedRandomForestDetector,
     WalletGraphSageDetector,
 )
 
 FACTORIES = {
     "random_forest": lambda: RandomForestDetector(),
+    "graphsage": lambda: GraphSageDetector(hidden_dim=16, epochs=5),
     "temporal_gnn": lambda: TemporalGnnDetector(hidden_dim=16, heads=2, epochs=5),
     "subgraph_contrastive": lambda: SubgraphContrastiveDetector(hidden_dim=16, epochs=5),
     "wallet_graphsage": lambda: WalletGraphSageDetector(hidden_dim=16, epochs=5),
+    "gcn": lambda: GcnDetector(hidden_dim=16, epochs=5, grad_clip=2.0, lr_schedule=True),
+    "gat": lambda: GatV2Detector(hidden_dim=16, heads=2, epochs=5),
+    "gat_rolling": lambda: GatV2Detector(hidden_dim=16, heads=2, window=1, window_epochs=3),
+    "random_forest_tuned": lambda: TunedRandomForestDetector(
+        grid={"trees": [(10, None)], "recency_half_life": [None, 2.0]}),
 }
 
 _FITTED: dict = {}
