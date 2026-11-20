@@ -172,8 +172,24 @@ def _top_features(det, graph, split, node_ids, names, k: int = 8) -> dict:
     return out
 
 
-def _stream_replay(det, graph, split, window_size: int = 3) -> dict:
-    """Replay the test split step by step through the sliding-window scorer."""
+def _load_stream_cfg(path: str = "configs/default.yaml") -> dict:
+    """The ``stream:`` block of the config (empty dict if missing/unreadable)."""
+    try:
+        import yaml
+        with open(path, encoding="utf-8") as fh:
+            return dict((yaml.safe_load(fh) or {}).get("stream") or {})
+    except (OSError, ImportError):
+        return {}
+
+
+def _stream_replay(det, graph, split, window_size: int | None = None,
+                   stream_cfg: dict | None = None) -> dict:
+    """Replay the test split step by step through the sliding-window scorer.
+
+    The window size and latency budget come from the ``stream:`` config block. Elliptic
+    replay is always in time steps; the alert threshold is the detector's own
+    tuned operating point.
+    """
     import time
 
     import numpy as np
@@ -182,8 +198,14 @@ def _stream_replay(det, graph, split, window_size: int = 3) -> dict:
 
     thr = float(getattr(det, "threshold", 0.5))
     alerts: list[int] = []
-    scorer = StreamingScorerImpl(det, window_size=window_size, operating_threshold=thr,
-                                 on_alert=lambda n, s: alerts.append(n))
+    cfg = dict(stream_cfg or {})
+    cfg["window_unit"] = "time_steps"
+    overrides = {"operating_threshold": thr}
+    if window_size is not None:
+        overrides["window_size"] = int(window_size)
+    scorer = StreamingScorerImpl.from_config(
+        det, cfg, on_alert=lambda n, s: alerts.append(n), **overrides)
+    window_size = scorer.window_size
     test = np.asarray(split.test_nodes, dtype=np.int64)
     steps = graph.time_step[test]
     per_step = []
@@ -231,10 +253,9 @@ def main() -> int:
     ap.add_argument("--out", default=None,
                     help="where to write reports/, stream/ and results/curves/ "
                          "(default: the --artifacts root)")
-    ap.add_argument("--detector", default="random_forest")
     ap.add_argument("--config", default="configs/default.yaml",
-                    help="training data + refit protocol (detect.train_graph / train_split / "
-                         "refit_train_val), the same as scripts/train_detect.py")
+                    help="config file (only the stream: block is read here)")
+    ap.add_argument("--detector", default="random_forest")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--max-reports", type=int, default=25)
     ap.add_argument("--max-cti-reports", type=int, default=12,
@@ -436,7 +457,8 @@ def main() -> int:
     # --- streaming replay (dashboard "Live stream" page) ------------------ #
     _progress("7/7 replaying the test period through the streaming scorer")
     try:
-        replay = _stream_replay(det, graph, split)
+        replay = _stream_replay(det, graph, split,
+                                stream_cfg=_load_stream_cfg(args.config))
         os.makedirs(os.path.join(out_root, "stream"), exist_ok=True)
         with open(os.path.join(out_root, "stream", "replay.json"), "w",
                   encoding="utf-8") as fh:

@@ -12,7 +12,8 @@ commands are run from the repository root, `ICT3214-SA-2/`.
 | Understand a page of the dashboard | [3. The dashboard, page by page](#3-the-dashboard-page-by-page) |
 | Run the real-time demo | [4. The live demo](#4-the-live-demo) |
 | Rebuild the numbers from the raw data | [5. Reproduce the results](#5-reproduce-the-results) |
-| Fix something that does not work | [7. Troubleshooting](#7-troubleshooting) |
+| Change a setting (split, training data, streaming window) | [7. Configuration](#7-configuration) |
+| Fix something that does not work | [8. Troubleshooting](#8-troubleshooting) |
 
 ---
 
@@ -390,7 +391,33 @@ the artifacts.
 
 ---
 
-## 7. Troubleshooting
+## 7. Configuration
+
+All batch settings are in `configs/default.yaml` (the live chain's settings are
+environment variables, see section 4, "Settings"). The ones you are most likely
+to change:
+
+| Key | Default | Effect |
+|---|---|---|
+| `seed` | `42` | Global random seed |
+| `data.dataset` / `data.feature_set` | `elliptic++` / `elliptic` | Source files, and the 165 original Elliptic features (`all` adds Elliptic++'s 17 extra ones) |
+| `split.t_train_end` / `split.t_val_end` | `29` / `34` | Temporal split: train 1 to 29, validation 30 to 34, test 35 to 49 (the same test set as Weber et al.) |
+| `detect.train_graph` / `detect.train_split` | the SMOTE-augmented graph | Training data for the headline results; point both at `artifacts/graph` / `artifacts/splits` for real data only |
+| `detect.refit_train_val` | `true` | Refit each model on train+validation (steps 1 to 34) with the settings validation chose, before the test |
+| `stream.window_unit` | `time_steps` | `time_steps` for replaying Elliptic, `seconds` for a source with real timestamps |
+| `stream.window_steps` | `3` | Window length when the unit is `time_steps` |
+| `stream.window_size_seconds` | `3600` | Window length when the unit is `seconds` |
+| `stream.latency_budget_ms` | `2000` | Per-batch budget. Going over it puts the scorer into degraded mode (a wider batching interval) until a batch fits again |
+| `stream.operating_threshold` | `0.5` | Scores at or above this value become alerts and go to attribution (the Stream replay uses the detector's own tuned threshold) |
+| `address.strict_address_format` | `false` | Set to `true` only for datasets with real addresses |
+| `synth.mmd_max` / `synth.wasserstein_max` | `0.1` | Acceptance thresholds for synthetic data |
+
+The streaming scorer's design (windows, latency budget, degraded mode) is in
+`docs/STREAMING.md`.
+
+---
+
+## 8. Troubleshooting
 
 | Symptom | Cause and fix |
 |---|---|
@@ -410,7 +437,7 @@ the artifacts.
 
 ---
 
-## 8. Limitations to keep in mind
+## 9. Limitations to keep in mind
 
 - **Attribution coverage is low by nature.** Only 11 of the roughly 12,800
   valid feed addresses appear among the dataset's 822,942 wallets, so most
@@ -440,5 +467,6 @@ the artifacts.
   requested from Elliptic and is not part of this submission's results.
 
 More detail: `docs/DATA.md` (data dictionary), `docs/SYNTH.md` (generators),
-`docs/ATTRIBUTION.md` (attribution and explanation), `docs/LIVE_DEMO.md` (live
-demo design and presentation script).
+`docs/ATTRIBUTION.md` (attribution and explanation), `docs/STREAMING.md`
+(streaming scorer), `docs/LIVE_DEMO.md` (live demo design and presentation
+script).
