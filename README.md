@@ -96,6 +96,11 @@ background (~5 min); its progress shows there too. Watch an attack on
 **Live demo → Live chain**. Runbook, design, results and a presentation script:
 [`docs/LIVE_DEMO.md`](docs/LIVE_DEMO.md).
 
+## User manual
+
+How to install, run (Docker or venv) and use every dashboard page:
+[`docs/USER_MANUAL.md`](docs/USER_MANUAL.md).
+
 ## Package layout
 
 All paths are relative to this repository root (`ICT3214-SA-2/`):
