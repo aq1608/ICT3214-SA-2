@@ -13,7 +13,7 @@
   "flag_rate_at_0.5": 0.42789528302116064,
   "flagged_wallets": 86204,
   "illicit_share_of_labelled": 0.053762144154601024,
-  "latency_s": 1.5341252121873978e-07,
+  "latency_s": 1.3895595504562248e-07,
   "model_id": "wallet_graphsage",
   "n_illicit": 4889,
   "precision": {
@@ -23,7 +23,7 @@
     "98.0": 0.5627027027027027,
     "99.0": 0.5838709677419355
   },
-  "processing_time_s": 0.01418314099919371,
+  "processing_time_s": 0.012846616999922844,
   "recall": {
     "95.0": 0.37328697075066475,
     "96.0": 0.33544692166087137,
@@ -33,6 +33,6 @@
   },
   "threshold": 0.9755919575691223,
   "threshold_selected_on": "validation F1 (steps 30-34)",
-  "throughput_rps": 6518372.764203338,
+  "throughput_rps": 7196524.968445409,
   "val_auprc": 0.6840201850796896
 }
