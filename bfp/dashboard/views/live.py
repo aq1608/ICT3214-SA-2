@@ -521,14 +521,13 @@ def live_chain() -> None:
         st.markdown(HOW_LIVE)
     age0 = staleness_s(state0.get("updated"))
     offline = age0 is not None and age0 > LIVE_STALE_S
-    t1, t2 = st.columns([3, 1])
-    auto = t1.toggle("Auto-refresh every 3 s", value=not offline, key="live_auto",
+    auto = st.toggle("Auto-refresh every 3 s", value=not offline, key="live_auto",
                      help="Pause to scroll and read; resume to follow new blocks. Off by default "
                           "while the monitor is offline.")
-    with t2:
-        _attack_button(st, _load_json(f"{LIVE}/simulator.json"), key="live_attack")
 
     def _live() -> None:
+        # inside the refreshed part, so its enabled / "Campaign running" state stays current
+        _attack_button(st, _load_json(f"{LIVE}/simulator.json"), key="live_attack")
         d = load_live()
         s, alerts, sim = d["state"] or {}, d["alerts"], d["sim"] or {}
         m = s.get("metrics", {})
@@ -613,10 +612,7 @@ def live_chain() -> None:
                                    json.dumps(d["stix"], indent=2).encode(),
                                    file_name="live_stix.json", key="live_dl_stix")
 
-    _live()
-    if auto:  # keeps polling while offline if switched on, so it resumes by itself
-        # plain timed rerun (not st.fragment(run_every)): avoids a "Page not found"
-        # toast seen with fragment reruns under st.navigation url paths
-        import time
-        time.sleep(3)
-        st.rerun()
+    # timed fragment while auto is on (keeps polling while offline, so it resumes by
+    # itself); the page is idle between updates - see views.control._auto_refresh
+    from .control import _auto_refresh
+    _auto_refresh(st, _live, auto)
