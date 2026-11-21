@@ -173,7 +173,26 @@ def demo_control() -> None:
         st.markdown(HOW_CONTROL)
     auto = st.toggle("Auto-refresh every 3 s", value=True, key="ctl_auto",
                      help="Pause to read the logs without the page updating.")
+    _auto_refresh(st, _control_body, auto)
 
+
+def _auto_refresh(st, body, auto: bool, every_s: int = 3) -> None:
+    """Render ``body``; while ``auto`` is on, re-render just that part every ``every_s``.
+
+    Uses a timed fragment, so between updates the page is idle (no permanent "RUNNING...
+    Stop" in the top bar) and the Auto-refresh toggle is the real on/off switch. The old
+    sleep-then-``st.rerun()`` loop kept the script running all the time: Streamlit's Stop
+    button only paused it until the next click.
+    """
+    if auto:
+        st.fragment(run_every=every_s)(body)()
+    else:
+        body()
+
+
+def _control_body() -> None:
+    """Everything on Demo control below the Auto-refresh toggle (refreshed every 3 s)."""
+    st = _st()
     import pandas as pd
 
     ops = load_ops()
@@ -271,8 +290,3 @@ def demo_control() -> None:
                    f"`docker logs {pick}`.")
         st.download_button("Download this log", ops["logs"].get(pick, "").encode(),
                            file_name=f"{pick}.log", key="ctl_log_dl")
-
-    if auto:
-        import time
-        time.sleep(3)
-        st.rerun()
