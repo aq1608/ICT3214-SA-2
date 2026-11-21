@@ -1,7 +1,7 @@
 {
   "attribution_accuracy": null,
   "attribution_coverage": null,
-  "auprc": 0.42603847528626787,
+  "auprc": 0.4260384698037373,
   "f1": {
     "95.0": 0.44653103808033384,
     "96.0": 0.4114285714285714,
@@ -9,12 +9,12 @@
     "98.0": 0.28510938602681724,
     "99.0": 0.1872
   },
-  "latency_s": 2.3313125374910756e-07,
+  "latency_s": 1.6534853029603325e-07,
   "model_id": "temporal_gnn",
   "n_illicit": 1083,
   "per_period": {
     "35-42": {
-      "auprc": 0.5317382953712718,
+      "auprc": 0.5317382322158952,
       "f1": 0.5407821229050278,
       "flagged": 876,
       "fn": 430,
@@ -26,7 +26,7 @@
       "tp": 484
     },
     "43-49": {
-      "auprc": 0.033772675070845054,
+      "auprc": 0.03377267575922004,
       "f1": 0.022140221402214024,
       "flagged": 102,
       "fn": 166,
@@ -52,7 +52,7 @@
   },
   "per_step": [
     {
-      "auprc": 0.73476855046109,
+      "auprc": 0.7347685504610902,
       "f1": 0.6825396825396826,
       "flagged": 196,
       "fn": 53,
@@ -254,7 +254,7 @@
     "98.0": 0.6047904191616766,
     "99.0": 0.7005988023952096
   },
-  "processing_time_s": 0.0038862979999976233,
+  "processing_time_s": 0.0027563600000348742,
   "published": {
     "gcn_f1": 0.418,
     "random_forest_f1": 0.796,
@@ -269,10 +269,10 @@
   },
   "refit_train_val": true,
   "selection_epoch": 151,
-  "selection_threshold": 0.6888948678970337,
-  "threshold": 0.5362852480280546,
+  "selection_threshold": 0.6888946294784546,
+  "threshold": 0.5362849003258099,
   "threshold_rule": "val flag rate",
-  "throughput_rps": 4289429.168841451,
+  "throughput_rps": 6047831.197589969,
   "training_data": "smote-augmented (real graph + synthetic illicit rows in train only; val/test 100% real)",
   "val_auprc": 0.7849403525353554,
   "val_flag_rate": 0.19442072302875035

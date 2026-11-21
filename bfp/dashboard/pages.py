@@ -58,8 +58,8 @@ from .views.reproduce import (  # noqa: F401
 )
 from .views.stream import HOW_STREAM, live_stream  # noqa: F401
 from .views.synth import (  # noqa: F401
-    HOW_SYNTH, _augmentation_results, augmentation_table, load_augmented_results,
-    synthetic_validation,
+    HOW_SYNTH, _augmentation_results, augmentation_findings, augmentation_summary,
+    augmentation_table, finding_line, load_augmented_results, synthetic_validation,
 )
 from .views.wallets import (  # noqa: F401
     HOW_WALLETS, _wallet_scores, actor_rows, wallet_flag_stats, wallets,

@@ -367,6 +367,23 @@ def test_augmentation_table_deltas():
     assert abs(rows[1]["Δ test AUPRC"] - 0.05) < 1e-9 and rows[0]["Δ test AUPRC"] == 0.0
 
 
+def test_augmentation_findings_use_test_deltas():
+    real = {"random_forest": {"auprc": 0.70}, "subgraph_contrastive": {"auprc": 0.60},
+            "isolation_forest": {"auprc": 0.04}}
+    aug = {"smote": {"random_forest": {"auprc": 0.75}, "subgraph_contrastive": {"auprc": 0.58},
+                     "isolation_forest": {"auprc": 0.04}},
+           "tvae": {"random_forest": {"auprc": 0.72}, "subgraph_contrastive": {"auprc": 0.50}}}
+    f = pages.augmentation_findings(real, aug)
+    assert [x["model"] for x in f] == ["random_forest", "subgraph_contrastive"]  # IF skipped
+    assert f[0]["best"] == "smote" and abs(f[0]["best_delta"] - 0.05) < 1e-9
+    assert f[0]["n_helped"] == 2
+    assert "SMOTE" in pages.finding_line(f[0])
+    assert "real data only" in pages.finding_line(f[1])          # every generator hurt it
+    s = pages.augmentation_summary(f)
+    assert "+0.050" in s and "better off with real data only" in s
+    assert pages.augmentation_summary([]) is None
+
+
 def test_load_augmented_results(tmp_path):
     d = tmp_path / "graphsmote"
     d.mkdir()

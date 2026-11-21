@@ -23,8 +23,10 @@ whether the fakes look real, and whether they actually help.
   means it is under the pass threshold, ❌ fail means it is over.
 - *Degree / Clustering pass*: for generators that also create links, whether the fake graph has a
   realistic shape. — = the generator only makes rows, no links, so there is nothing to check.
-- *Δ val AUPRC*: change in detector quality when the fakes are added to training. Positive = it
-  helped, negative = it hurt.
+- *Δ probe AUPRC*: a quick first check with one fixed Random Forest on validation data.
+  It is not the final answer: the **Recommendation** and the chart at the bottom retrain every
+  real detector with the fakes and score it on the real test split. Positive = it helped,
+  negative = it hurt.
 - *Synthetic edges / Fit (s)*: fake links created, and training time.
 
 **Subgraph quality** (DiGress, which creates whole small graphs): validity = well formed,
@@ -45,23 +47,36 @@ def synthetic_validation() -> None:
         return
     import pandas as pd
 
-    deltas = [(m.get("method"), m.get("ablation_delta")) for m in rep.get("methods", [])
-              if m.get("ablation_delta") is not None]
-    summ = None
-    if deltas:
-        bm, bd = max(deltas, key=lambda kv: kv[1])
-        summ = (f"The biggest improvement from adding fake illicit examples was **{bd:+.4f} "
-                f"AUPRC** ({method_name(bm)}).")
-        if abs(bd) < 0.01:
-            summ += (" That is tiny, so synthetic data barely changes detector quality on this "
-                     "dataset.")
+    # The verdict comes from the full study: every detector retrained on each augmented
+    # graph and scored on the real TEST split. The validation report's ablation_delta is
+    # only a quick Random-Forest probe on validation data, so it is shown as a side note.
+    real, aug = load_real_baseline() or load_results(), load_augmented_results()
+    findings = augmentation_findings(real, aug)
+    summ = augmentation_summary(findings)
+    if summ is None:
+        deltas = [(m.get("method"), m.get("ablation_delta")) for m in rep.get("methods", [])
+                  if m.get("ablation_delta") is not None]
+        if deltas:
+            bm, bd = max(deltas, key=lambda kv: kv[1])
+            summ = (f"Full retraining not measured yet. In the quick Random-Forest probe on "
+                    f"validation data, the best generator was {method_name(bm)} "
+                    f"(**{bd:+.4f} AUPRC**).")
     _guide(st, HOW_SYNTH, summ)
 
+    if findings:
+        st.subheader("Recommendation (measured on the test split)")
+        for f in findings:
+            st.markdown("- " + finding_line(f))
+        st.caption("Δ = test AUPRC with the synthetic examples added to training minus test "
+                   "AUPRC on real data only (both trained on steps 1-29, no refit). The headline "
+                   "results on Model comparison use the SMOTE-augmented graph for every detector "
+                   "(`detect.train_graph` in configs/default.yaml).")
     recs = rep.get("recommendation") or []
     if recs:
-        st.subheader("Recommendation")
-        for line in recs:      # the report addresses team members; the reader only needs the advice
-            st.markdown("- " + re.sub(r"^Members? [\d &]+ - ", "", line))
+        with st.expander("First-signal advice from the generator run (Random-Forest probe on "
+                         "validation data, before the full retraining above)"):
+            for line in recs:  # the report addresses team members; the reader only needs the advice
+                st.markdown("- " + re.sub(r"^Members? [\d &]+ - ", "", line))
 
     thr = rep.get("thresholds") or {}
     nf = (rep.get("noise_floor") or {}).get("feature") or {}
@@ -71,8 +86,10 @@ def synthetic_validation() -> None:
         f"{thr.get('wasserstein_max', '?')}. Real-vs-real noise floor: C2ST "
         f"{nf.get('c2st_auc', float('nan')):.3f}, MMD {nf.get('mmd', float('nan')):.3f}, "
         f"W1 {nf.get('w1', float('nan')):.3f}. C2ST AUC near 0.5 means the classifier "
-        f"can't tell synthetic from real. Baseline val AUPRC (no synthetic data): "
-        f"{rep.get('ablation_baseline_val_auprc', float('nan')):.4f}.")
+        f"can't tell synthetic from real. *Δ probe AUPRC* is a quick Random-Forest check on "
+        f"validation data (baseline without synthetic data: "
+        f"{rep.get('ablation_baseline_val_auprc', float('nan')):.4f}); the full test-set "
+        f"result per detector is in the recommendation above and the chart below.")
 
     def _ok(b):
         return None if b is None else bool(b)
@@ -88,7 +105,7 @@ def synthetic_validation() -> None:
             "W1": f.get("w1"), "W1 pass": pass_mark(_ok(f.get("w1_pass"))),
             "Degree pass": pass_mark(_ok(s["degree"].get("w1_pass")) if s else None),
             "Clustering pass": pass_mark(_ok(s["clustering"].get("w1_pass")) if s else None),
-            "Δ val AUPRC": m.get("ablation_delta"),
+            "Δ probe AUPRC": m.get("ablation_delta"),
             "Synthetic edges": m.get("synthetic_edges", 0),
             "Fit (s)": m.get("fit_seconds"),
         })
@@ -101,8 +118,9 @@ def synthetic_validation() -> None:
         "W1": num(format="%.3f", help="Another real-vs-fake distance; lower is better"),
         "MMD pass": st.column_config.TextColumn(help="MMD under the pass threshold"),
         "W1 pass": st.column_config.TextColumn(help="W1 under the pass threshold"),
-        "Δ val AUPRC": num(format="%+.4f", help="Change vs baseline when the synthetic "
-                           "data is added to training"),
+        "Δ probe AUPRC": num(format="%+.4f", help="Quick check only: a fixed Random Forest's "
+                             "validation AUPRC with vs without this generator's data. The "
+                             "full test-set effect per detector is shown above"),
         "Fit (s)": num(format="%.1f"),
         "Degree pass": st.column_config.TextColumn(
             help="Realistic node degrees? — = tabular generator, it makes no edges"),
@@ -156,6 +174,63 @@ def load_augmented_results(root: str = f"{ARTIFACTS}/results_aug") -> dict[str, 
             if res:
                 out[d] = res
     return out
+
+
+#: |Δ test AUPRC| below this is reported as "no meaningful difference"
+NEGLIGIBLE = 0.005
+
+
+def augmentation_findings(real: dict, aug: dict[str, dict]) -> list[dict]:
+    """Per supervised detector: the best and worst generator by Δ test AUPRC vs real only.
+
+    Isolation Forest is skipped: it is unsupervised, so labelled synthetic rows cannot help
+    it. Sorted by best gain, largest first.
+    """
+    out = []
+    for mid, r in real.items():
+        if mid == "isolation_forest" or r.get("auprc") is None:
+            continue
+        deltas = {gen: res[mid]["auprc"] - r["auprc"] for gen, res in aug.items()
+                  if res.get(mid) and res[mid].get("auprc") is not None}
+        if not deltas:
+            continue
+        best = max(deltas, key=deltas.get)
+        worst = min(deltas, key=deltas.get)
+        out.append({"model": mid, "real_auprc": r["auprc"], "best": best,
+                    "best_delta": deltas[best], "worst": worst, "worst_delta": deltas[worst],
+                    "n_helped": sum(d > NEGLIGIBLE for d in deltas.values()),
+                    "n_generators": len(deltas)})
+    return sorted(out, key=lambda f: -f["best_delta"])
+
+
+def finding_line(f: dict) -> str:
+    name, n = _name(f["model"]), f["n_generators"]
+    if f["best_delta"] > NEGLIGIBLE:
+        return (f"**{name}**: use **{method_name(f['best'])}** ({f['best_delta']:+.3f} test "
+                f"AUPRC over real data only, {f['real_auprc']:.3f}); {f['n_helped']} of {n} "
+                f"generators help it.")
+    if f["best_delta"] < -NEGLIGIBLE:
+        return (f"**{name}**: train on **real data only**: every generator lowers its test "
+                f"AUPRC ({f['worst_delta']:+.3f} to {f['best_delta']:+.3f}).")
+    return (f"**{name}**: synthetic data makes no meaningful difference (best "
+            f"{method_name(f['best'])}, {f['best_delta']:+.3f}).")
+
+
+def augmentation_summary(findings: list[dict]) -> str | None:
+    if not findings:
+        return None
+    top = findings[0]
+    if top["best_delta"] <= NEGLIGIBLE:
+        return ("Retrained on synthetic illicit examples and scored on the real test data, no "
+                "detector improves meaningfully.")
+    hurt = [f for f in findings if f["best_delta"] < -NEGLIGIBLE]
+    s = (f"Retrained with synthetic illicit examples and scored on the real test data, "
+         f"**{_name(top['model'])} gains most with {method_name(top['best'])} "
+         f"({top['best_delta']:+.3f} AUPRC)**.")
+    if hurt:
+        s += (" " + ", ".join(_name(f["model"]) for f in hurt)
+              + (" is" if len(hurt) == 1 else " are") + " better off with real data only.")
+    return s
 
 
 def augmentation_table(real: dict, aug: dict[str, dict]) -> list[dict]:
