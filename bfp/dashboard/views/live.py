@@ -333,7 +333,7 @@ def _alerts_tab(st, alerts: list[dict], state: dict, sim: dict, explorer: str) -
 
     st.subheader("Alerts")
     if not alerts:
-        st.info("No alerts yet. Press **Start attack** (top right) to run a "
+        st.info("No alerts yet. Press **Start attack** (top of the page) to run a "
                 "simulated laundering campaign.")
     else:
         df = pd.DataFrame([{
@@ -521,13 +521,18 @@ def live_chain() -> None:
         st.markdown(HOW_LIVE)
     age0 = staleness_s(state0.get("updated"))
     offline = age0 is not None and age0 > LIVE_STALE_S
-    auto = st.toggle("Auto-refresh every 3 s", value=not offline, key="live_auto",
-                     help="Pause to scroll and read; resume to follow new blocks. Off by default "
-                          "while the monitor is offline.")
+    from .control import _auto_refresh, updates_switch
+    auto = updates_switch(st, "live_auto", default=not offline,
+                          paused_hint="Scroll and read; resume to follow new blocks."
+                          + (" (Paused by default while the monitor is offline.)"
+                             if offline else ""))
 
     def _live() -> None:
-        # inside the refreshed part, so its enabled / "Campaign running" state stays current
-        _attack_button(st, _load_json(f"{LIVE}/simulator.json"), key="live_attack")
+        # inside the refreshed part, so the buttons' enabled / "Campaign running" state
+        # stays current
+        _, right = st.columns([1, 1])
+        with right:
+            _attack_button(st, _load_json(f"{LIVE}/simulator.json"), key="live_attack")
         d = load_live()
         s, alerts, sim = d["state"] or {}, d["alerts"], d["sim"] or {}
         m = s.get("metrics", {})
@@ -614,5 +619,4 @@ def live_chain() -> None:
 
     # timed fragment while auto is on (keeps polling while offline, so it resumes by
     # itself); the page is idle between updates - see views.control._auto_refresh
-    from .control import _auto_refresh
     _auto_refresh(st, _live, auto)

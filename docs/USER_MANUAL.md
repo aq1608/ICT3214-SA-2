@@ -190,7 +190,7 @@ and so on).
 | Page | What it shows |
 |---|---|
 | **Live chain** | New regtest blocks scored as they are mined, live alerts with their attribution and ATT&CK mapping, the fund-flow graph and a timeline. It refreshes every 3 seconds |
-| **Demo control** | **Start attack** (begins a simulated ransomware laundering campaign: peel chain → fan-out → sweep → exchange cash-out), **Reset live chain**, and the status and logs of each container |
+| **Demo control** | **Start attack** (begins a simulated ransomware laundering campaign: peel chain → fan-out → sweep → exchange cash-out), **Stop attack** (ends it and turns off the automatic campaigns), **Pause / Resume updates**, **Reset live chain**, and the status and logs of each container |
 
 A typical live demo goes like this. Open **Live chain** in one tab and **Demo
 control** in another. Press **Start attack**. Within a few blocks (about 5
@@ -446,7 +446,7 @@ An address becomes an alert when either detector crosses its threshold.
    stage each one catches.
 8. **Data** offers the whole run as a labelled dataset.
 
-Turn **Auto-refresh** off before scrolling, so the page does not jump.
+Press **Pause updates** before scrolling, so the page does not jump (**Resume updates** to follow new blocks again).
 
 ### Reset between rehearsals
 
@@ -675,6 +675,8 @@ The streaming scorer's design (windows, latency budget, degraded mode) is in
 | A page says *(no data)* or *Stage unavailable* | Its result file is missing. The page names the script; `scripts/reproduce.sh` writes all of them |
 | Live chain says *Monitor offline* | The live containers are not running. Run the start script; check **Demo control → Logs → Monitor** |
 | **Start attack** is greyed out | A campaign is already running, or the simulator is down (see Demo control) |
+| Attacks keep starting by themselves | Automatic campaigns run every 40 blocks. Press **Stop attack**: it ends the current one and turns them off until the next start |
+| The page keeps changing while you read | Press **Pause updates** (top of Live chain and Demo control); Streamlit's top-bar Stop does not pause it |
 | No alerts after an attack | Wait for the next block (about 5 seconds). If the banner never appears, check the Simulator log |
 | Demo control says *Ops agent not running* | Start with the start script rather than `docker compose up dashboard` alone |
 | `train-live` says the demo chain is running | Both chains use port 18443. Run the stop command first |

@@ -29,7 +29,7 @@ from .common import (  # noqa: F401
 from .views.control import (  # noqa: F401
     HEARTBEAT_STALE_S, HOW_CONTROL, OPS_STALE_S, SERVICES, _attack_button, _sim_online,
     _write_request, batch_demo_status, component_rows, demo_control, load_ops, parse_containers,
-    request_attack, request_reset,
+    request_attack, request_reset, request_stop_attack, updates_switch,
 )
 from .views.entities import (  # noqa: F401
     HOW_ENTITY, _LABELS, _addr_list, _coverage_panel, _downloads_tab, _entity_table,

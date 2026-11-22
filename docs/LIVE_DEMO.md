@@ -45,7 +45,7 @@ bitcoind (regtest) ──RPC──► simulator   licit traffic + laundering cam
                                 → FundFlowTracer → ForensicReporter
                                 └─► artifacts/live/{state,alerts,graph,timeline,stix}.json
                                 └─► artifacts/live/dataset_{addresses,payments,snapshots}.csv
-dashboard ── reads artifacts/live/ ──► "Live chain" page (auto-refresh 3 s)
+dashboard ── reads artifacts/live/ ──► "Live chain" page (updates every 3 s)
 ```
 
 | File | Role |
@@ -147,6 +147,8 @@ On WSL or macOS: `scripts/docker.sh start|stop` (`--no-explorer`, `--no-browser`
 | Control | What it does |
 |---|---|
 | **Start attack** | The simulator starts a laundering campaign on the next block (also on the Live chain page). Disabled while a campaign is running or the simulator is down |
+| **Stop attack** | Ends the running campaign on the next block and turns off the automatic campaigns (one every 40 blocks) until the next start; Start attack still works. Also on the Live chain page |
+| **Pause updates / Resume updates** | Freezes or resumes the page (Live chain and Demo control refresh every 3 s). Use this, not Streamlit's top-bar Stop, which only shows for the split second an update takes |
 | **Components** | State of every container, plus the last block the simulator and monitor handled |
 | **Batch demo** | Running / finished / failed, with its log |
 | **Logs** | The last lines of each component's log, refreshed every 3 s; downloadable |
@@ -297,7 +299,7 @@ precision is the 0.859 of the second table.
 6. Scroll to the **fund-flow graph**: ransom → peel chain → fan-out → mules → consolidation → exchange. *"This is where an exchange compliance team would freeze the deposit."*
 7. Close with the precision/recall card and the latency chart (budget 2000 ms, actual ~11 ms).
 
-Turn **Auto-refresh** off before scrolling, so the page doesn't jump while you talk.
+Press **Pause updates** before scrolling, so the page doesn't jump while you talk (**Resume updates** to follow new blocks again).
 
 ---
 

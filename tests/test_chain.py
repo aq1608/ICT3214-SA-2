@@ -295,3 +295,40 @@ def test_feed_delay_hides_an_entry_until_it_is_due(tmp_path):
     now = LiveMonitor(rpc=None, live_dir=str(tmp_path), model_path=None, log=lambda *_: None)
     now.graph = g
     assert now._load_feed() is True                             # no delay: listed at once
+
+
+class _FakeRPC:
+    """Just enough of BitcoinRPC for the simulator's control-file logic (no bitcoind)."""
+    def for_wallet(self, name):
+        return self
+
+    def getblockcount(self):
+        return 120
+
+
+def test_stop_request_ends_campaign_and_turns_off_automatic_ones(tmp_path):
+    import json
+    import os
+
+    from bfp.chain.simulate import Simulator
+
+    sim = Simulator(_FakeRPC(), attack_at=8, attack_every=40, live_dir=str(tmp_path))
+    ctl = tmp_path / "control"
+    ctl.mkdir()
+    sim.round = 8
+    assert sim._attack_requested()                       # automatic campaign due
+    sim.campaign = {"id": "campaign-1", "stage": "fanout", "hop": 5,
+                    "roles": {"bcrt1qransom": "ransom_address"}, "mules": [{}]}
+    (ctl / "attack").write_text("requested")              # a pending request is cancelled too
+    sim.stop_campaign()
+    assert sim.campaign is None and not sim.auto_campaigns
+    assert not (ctl / "attack").exists()
+    gt = json.loads((tmp_path / "ground_truth.json").read_text())
+    c = gt["campaigns"][0]
+    assert c["stage"] == "stopped" and c["stopped_height"] == 120
+    assert "finished_height" not in c and "mules" not in c
+    assert c["roles"] == {"bcrt1qransom": "ransom_address"}   # its addresses stay labelled
+    sim.round = 48                                          # next automatic slot: stays off
+    assert not sim._attack_requested()
+    (ctl / "attack").write_text("requested")              # Start attack still works on demand
+    assert sim._attack_requested() and not os.path.exists(ctl / "attack")

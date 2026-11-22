@@ -560,3 +560,8 @@ def test_feature_ablation_rows():
     assert abs(rows["random_forest"]["Δ test AUPRC"] + 0.02) < 1e-9
     assert rows["graphsage"]["val AUPRC (182)"] == 0.83
     assert pages.feature_ablation_rows(base, {}) == []
+
+
+def test_stop_attack_request_file(tmp_path):
+    ok, err = pages.request_stop_attack(str(tmp_path / "live"))
+    assert ok and (tmp_path / "live" / "control" / "stop").exists()
