@@ -26,10 +26,13 @@ from .common import (  # noqa: F401
     load_real_baseline, load_reports, load_results, load_summary, load_synth_report, load_wallet_result,
     method_name, money, parse_report_md, pass_mark, select_winner, stage_status, staleness_s,
 )
+from .views.about import (  # noqa: F401
+    ARCH_DOT, about, best_gnn, md_table, results_rows, synth_findings,
+)
 from .views.control import (  # noqa: F401
     HEARTBEAT_STALE_S, HOW_CONTROL, OPS_STALE_S, SERVICES, _attack_button, _sim_online,
     _write_request, batch_demo_status, component_rows, demo_control, load_ops, parse_containers,
-    request_attack, request_reset,
+    request_attack, request_reset, request_stop_attack, updates_switch,
 )
 from .views.entities import (  # noqa: F401
     HOW_ENTITY, _LABELS, _addr_list, _coverage_panel, _downloads_tab, _entity_table,

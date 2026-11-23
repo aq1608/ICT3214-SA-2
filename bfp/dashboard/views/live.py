@@ -36,6 +36,29 @@ def live_summary(state: dict) -> str | None:
     return s
 
 
+#: the three panels of "What this demo shows" (what runs / the buttons / what it proves)
+LIVE_ABOUT = (
+    ("What is running",
+     "A private Bitcoin network (**regtest**, no real coins) mines a block every 5 s. The "
+     "**simulator** sends normal payments, including licit look-alikes (exchange batch payouts, "
+     "merchant sweeps) as false-positive traps. The **monitor** runs Detect → Attribute → "
+     "Explain on every new block with two detectors: **rules** and a **trained Random Forest** "
+     "that never sees the threat feed."),
+    ("Start attack / Stop attack",
+     "**Start attack** launches a simulated *DemoLocker* ransomware campaign, one stage per "
+     "block: ransom payment (address published on a simulated CTI feed) → 5-hop **peel chain** → "
+     "**fan-out** to 8 mules → **sweep** to one address → **cash-out** to an exchange. A red "
+     "banner names the current stage. **Stop attack** ends the campaign on the next block and "
+     "turns the automatic campaigns off; alerts already raised stay. Without a click, the "
+     "simulator also starts a campaign by itself at round 8 and every 40 blocks after that."),
+    ("What it proves",
+     "**Real time**: each block is scored in milliseconds; attackers are usually flagged in the "
+     "block they first appear. **Attribution**: alerts are linked to DemoLocker *through the "
+     "fund flow*. **Explanation**: reasons, fund-flow graph, STIX. **Measured**: the simulator "
+     "knows the real attacker addresses, so precision and recall are checked live, false alarms "
+     "included."),
+)
+
 HOW_LIVE = """
 A real Bitcoin node runs on this computer on a private test network (*regtest*). A simulator makes
 ordinary payments every few seconds and, when asked, runs a **simulated ransomware laundering
@@ -333,7 +356,7 @@ def _alerts_tab(st, alerts: list[dict], state: dict, sim: dict, explorer: str) -
 
     st.subheader("Alerts")
     if not alerts:
-        st.info("No alerts yet. Press **Start attack** (top right) to run a "
+        st.info("No alerts yet. Press **Start attack** (top of the page) to run a "
                 "simulated laundering campaign.")
     else:
         df = pd.DataFrame([{
@@ -517,17 +540,28 @@ def live_chain() -> None:
                    "block is scored. Status and logs are on the Demo control page.")
         return
 
+    with st.expander("What this demo shows", icon=":material/school:", expanded=True):
+        cols = st.columns(3, gap="small")
+        for col, (title, body) in zip(cols, LIVE_ABOUT):
+            with col.container(border=True):
+                st.markdown(f"**{title}**")
+                st.markdown(body)
     with st.expander("How to read this page", icon=":material/help:"):
         st.markdown(HOW_LIVE)
     age0 = staleness_s(state0.get("updated"))
     offline = age0 is not None and age0 > LIVE_STALE_S
-    auto = st.toggle("Auto-refresh every 3 s", value=not offline, key="live_auto",
-                     help="Pause to scroll and read; resume to follow new blocks. Off by default "
-                          "while the monitor is offline.")
+    from .control import _auto_refresh, updates_switch
+    auto = updates_switch(st, "live_auto", default=not offline,
+                          paused_hint="Scroll and read; resume to follow new blocks."
+                          + (" (Paused by default while the monitor is offline.)"
+                             if offline else ""))
 
     def _live() -> None:
-        # inside the refreshed part, so its enabled / "Campaign running" state stays current
-        _attack_button(st, _load_json(f"{LIVE}/simulator.json"), key="live_attack")
+        # inside the refreshed part, so the buttons' enabled / "Campaign running" state
+        # stays current
+        _, right = st.columns([1, 1])
+        with right:
+            _attack_button(st, _load_json(f"{LIVE}/simulator.json"), key="live_attack")
         d = load_live()
         s, alerts, sim = d["state"] or {}, d["alerts"], d["sim"] or {}
         m = s.get("metrics", {})
@@ -614,5 +648,4 @@ def live_chain() -> None:
 
     # timed fragment while auto is on (keeps polling while offline, so it resumes by
     # itself); the page is idle between updates - see views.control._auto_refresh
-    from .control import _auto_refresh
     _auto_refresh(st, _live, auto)

@@ -60,6 +60,7 @@ class Simulator:
         self.round = 0
         self.campaign: dict | None = None
         self.campaign_count = 0
+        self.auto_campaigns = bool(attack_at or attack_every)   # off after a stop request
         self.events: list[dict] = []
         self.miner_addr = ""
 
@@ -271,14 +272,44 @@ class Simulator:
     # ------------------------------------------------------------------ #
     # main loop
     # ------------------------------------------------------------------ #
+    def _take_flag(self, name: str) -> bool:
+        """True (and the file is removed) if the control file ``name`` was written."""
+        flag = self._path("control", name)
+        if not os.path.exists(flag):
+            return False
+        try:
+            os.remove(flag)
+        except OSError:
+            pass
+        return True
+
+    def stop_campaign(self) -> None:
+        """Stop request: end the running campaign now and turn off automatic campaigns.
+
+        The campaign's transactions so far are already on the chain, so its addresses keep
+        their roles in the ground truth; it is marked ``stopped`` (with ``stopped_height``)
+        instead of getting a ``finished_height``. Start attack still works on demand."""
+        self._take_flag("attack")                 # a pending request is cancelled too
+        self.auto_campaigns = False
+        c = self.campaign
+        if c is None:
+            self._event("stop", "attacks stopped: no campaign running; automatic campaigns off")
+            return
+        was = c["stage"]
+        c.pop("mules", None)
+        c.pop("cons_utxos", None)
+        c["stage"] = "stopped"
+        c["stopped_height"] = self.rpc.getblockcount()
+        self._save_ground_truth()
+        self._event("stop", f"{c['id']} stopped during its {was} stage; automatic campaigns off",
+                    illicit=True)
+        self.campaign = None
+
     def _attack_requested(self) -> bool:
-        flag = self._path("control", "attack")
-        if os.path.exists(flag):
-            try:
-                os.remove(flag)
-            except OSError:
-                pass
+        if self._take_flag("attack"):
             return True
+        if not self.auto_campaigns:
+            return False
         if self.attack_at and self.round == self.attack_at:
             return True
         return bool(self.attack_every and self.round > self.attack_at
@@ -287,7 +318,9 @@ class Simulator:
     def step(self) -> None:
         self.round += 1
         self.background()
-        if self.campaign is not None:
+        if self._take_flag("stop"):
+            self.stop_campaign()
+        elif self.campaign is not None:
             self.advance_campaign()
         elif self._attack_requested():
             self.start_campaign()
@@ -301,6 +334,7 @@ class Simulator:
             "campaign": None if self.campaign is None else
             {"id": self.campaign["id"], "stage": self.campaign["stage"], "hop": self.campaign["hop"]},
             "campaigns_started": self.campaign_count,
+            "auto_campaigns": self.auto_campaigns,
             "events": self.events[::-1][:40], "updated": time.strftime("%Y-%m-%d %H:%M:%S")})
 
     def run(self, rounds: int = 0) -> None:

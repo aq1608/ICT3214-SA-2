@@ -114,6 +114,11 @@ def request_attack(live_dir: str | None = None) -> tuple[bool, str]:
     return _write_request(os.path.join(live_dir or LIVE, "control", "attack"))
 
 
+def request_stop_attack(live_dir: str | None = None) -> tuple[bool, str]:
+    """Ask the simulator to end the running campaign and turn off automatic campaigns."""
+    return _write_request(os.path.join(live_dir or LIVE, "control", "stop"))
+
+
 def request_reset(ops_dir: str = OPS) -> tuple[bool, str]:
     """Ask the ops agent to remove the live-chain containers + the chain volume."""
     return _write_request(os.path.join(ops_dir, "request", "reset"))
@@ -125,23 +130,42 @@ def _sim_online(sim: dict | None) -> bool:
 
 
 def _attack_button(st, sim: dict | None, key: str) -> None:
-    """'Start attack' button: enabled while the simulator is producing blocks."""
+    """'Start attack' + 'Stop attack' buttons: enabled while the simulator is producing blocks."""
     online = _sim_online(sim)
     camp = (sim or {}).get("campaign")
     pending = os.path.exists(os.path.join(LIVE, "control", "attack"))
+    stopping = os.path.exists(os.path.join(LIVE, "control", "stop"))
+    auto = (sim or {}).get("auto_campaigns", True)
+    offline_help = "The simulator is not running: start everything with the start script."
+    b1, b2 = st.columns(2)
     label = ("Campaign running" if camp else "Attack requested…" if pending
              else "Start attack")
     help_ = ("Starts a simulated ransomware laundering campaign on the next block "
-             "(ransom → peel chain → mules → sweep → exchange)." if online else
-             "The simulator is not running: start everything with the start script.")
-    if st.button(label, key=key, type="primary", icon=":material/bolt:",
-                 disabled=not online or bool(camp) or pending, help=help_):
+             "(ransom → peel chain → mules → sweep → exchange)." if online else offline_help)
+    if b1.button(label, key=key, type="primary", icon=":material/bolt:",
+                 disabled=not online or bool(camp) or pending or stopping, help=help_,
+                 use_container_width=True):
         ok, err = request_attack()
         if ok:
             st.toast("Campaign requested: it starts on the next block (~5 s).",
                      icon=":material/bolt:")
         else:
             st.error(f"Could not request the attack: {err}")
+    stop_help = ("Ends the running campaign on the next block and turns off the automatic "
+                 "campaigns (one every 40 blocks), so no new attack starts by itself. Start "
+                 "attack still works." if online else offline_help)
+    if b2.button("Stopping…" if stopping else "Stop attack", key=f"{key}_stop",
+                 icon=":material/stop_circle:", help=stop_help, use_container_width=True,
+                 disabled=not online or stopping or not (camp or pending or auto)):
+        ok, err = request_stop_attack()
+        if ok:
+            st.toast("Stop requested: the campaign ends on the next block (~5 s) and no "
+                     "automatic campaign starts again.", icon=":material/stop_circle:")
+        else:
+            st.error(f"Could not request the stop: {err}")
+    if online and not auto and not camp:
+        st.caption("Automatic campaigns are off (stopped). Start attack runs one on demand; "
+                   "restart the demo to turn them back on.")
 
 
 HOW_CONTROL = """
@@ -149,6 +173,10 @@ Everything the start script launched, in one place.
 
 - **Start attack**: the simulator begins a ransomware laundering campaign on the next block. Watch
   it on the *Live chain* page: ransom payment → peel chain → mules → sweep → exchange.
+- **Stop attack**: ends the running campaign on the next block and turns off the automatic
+  campaigns (one every 40 blocks) until the next start. Start attack still works.
+- **Pause updates / Resume updates**: freezes the page so you can read (it refreshes every 3 s
+  otherwise). Streamlit's top-bar *Stop* only shows for the split second an update takes.
 - **Components**: each container's state. *Last activity* shows the latest block the simulator and
   monitor handled; if it goes stale, that part has stopped.
 - **Batch demo**: the Elliptic pipeline runs once in the background after start (about 5 minutes).
@@ -171,18 +199,41 @@ def demo_control() -> None:
                "`scripts/docker.sh`). Everything else happens here.")
     with st.expander("How to read this page", icon=":material/help:"):
         st.markdown(HOW_CONTROL)
-    auto = st.toggle("Auto-refresh every 3 s", value=True, key="ctl_auto",
-                     help="Pause to read the logs without the page updating.")
+    auto = updates_switch(st, "ctl_auto", default=True,
+                          paused_hint="Paused: the page keeps what it shows so you can read "
+                                      "the logs.")
     _auto_refresh(st, _control_body, auto)
+
+
+def _flip(key: str) -> None:
+    import streamlit as st
+    st.session_state[key] = not st.session_state.get(key, True)
+
+
+def updates_switch(st, key: str, default: bool, paused_hint: str = "") -> bool:
+    """Always-visible 'Pause updates' / 'Resume updates' button; True while updating.
+
+    This is the page's stop control. Streamlit's own top-bar "RUNNING... Stop" only shows
+    for the split second each update takes, so it cannot be used to pause the page."""
+    if key not in st.session_state:
+        st.session_state[key] = default
+    on = bool(st.session_state[key])
+    c1, c2 = st.columns([1, 3], vertical_alignment="center")
+    c1.button("Pause updates" if on else "Resume updates", key=f"{key}_btn",
+              icon=":material/pause:" if on else ":material/play_arrow:",
+              on_click=_flip, args=(key,), use_container_width=True)
+    c2.caption(":green[●] **Live**: updates every 3 s." if on else
+               f":gray[●] **Paused.** {paused_hint}".rstrip())
+    return on
 
 
 def _auto_refresh(st, body, auto: bool, every_s: int = 3) -> None:
     """Render ``body``; while ``auto`` is on, re-render just that part every ``every_s``.
 
     Uses a timed fragment, so between updates the page is idle (no permanent "RUNNING...
-    Stop" in the top bar) and the Auto-refresh toggle is the real on/off switch. The old
-    sleep-then-``st.rerun()`` loop kept the script running all the time: Streamlit's Stop
-    button only paused it until the next click.
+    Stop" in the top bar) and the Pause / Resume updates button is the real on/off switch.
+    The old sleep-then-``st.rerun()`` loop kept the script running all the time: Streamlit's
+    Stop button only paused it until the next click.
     """
     if auto:
         st.fragment(run_every=every_s)(body)()
@@ -191,7 +242,7 @@ def _auto_refresh(st, body, auto: bool, every_s: int = 3) -> None:
 
 
 def _control_body() -> None:
-    """Everything on Demo control below the Auto-refresh toggle (refreshed every 3 s)."""
+    """Everything on Demo control below the Pause / Resume updates button (refreshed every 3 s)."""
     st = _st()
     import pandas as pd
 

@@ -16,7 +16,7 @@ from bfp.dashboard.app import PAGES
 def test_page_registry_complete():
     from bfp.dashboard.app import ICONS, SECTIONS
 
-    expected = {"Overview", "Model comparison", "Stream replay", "Synthetic data",
+    expected = {"About the project", "Overview", "Model comparison", "Stream replay", "Synthetic data",
                 "Entity investigation", "Wallets & actors", "Threat feeds", "Live chain",
                 "Demo control", "Reproduce"}
     assert set(PAGES) == expected
@@ -196,6 +196,12 @@ def test_plain_language_summaries():
     assert "block **500**" in s and "precision **75%**" in s and "recall **100%**" in s
     assert "3 are false alarms" in s and "0.5 blocks" in s
     assert pages.live_summary({}) is None
+    # fresh chain: false alarms on normal traffic, but no attacker address yet
+    fresh = {"height": 115, "alerts": 1,
+             "metrics": {"precision": 0.0, "recall": None, "true_positives": 0,
+                         "false_positives": 1, "illicit_addresses_on_chain": 0}}
+    assert "recall **-**" in pages.live_summary(fresh)
+    assert pages._share(None) == "-"
 
 
 def test_every_live_rule_has_a_plain_label():
@@ -560,3 +566,45 @@ def test_feature_ablation_rows():
     assert abs(rows["random_forest"]["Δ test AUPRC"] + 0.02) < 1e-9
     assert rows["graphsage"]["val AUPRC (182)"] == 0.83
     assert pages.feature_ablation_rows(base, {}) == []
+
+
+def test_stop_attack_request_file(tmp_path):
+    ok, err = pages.request_stop_attack(str(tmp_path / "live"))
+    assert ok and (tmp_path / "live" / "control" / "stop").exists()
+
+
+def test_about_results_rows_and_synth_findings():
+    results = {"random_forest": {"auprc": 0.80, "val_auprc": 0.98,
+                                 "published": {"random_forest_f1": 0.796}},
+               "graphsage": {"auprc": 0.56, "val_auprc": 0.85},
+               "gcn": {"auprc": 0.47, "val_auprc": 0.78},
+               "isolation_forest": {"auprc": 0.04, "val_auprc": 0.10}}
+    assert pages.best_gnn(results)[0] == "graphsage"
+    synth = {"noise_floor": {"feature": {"mmd": 0.02}},
+             "methods": [{"method": "smote", "feature": {"mmd": 0.02, "c2st_auc": 0.51},
+                          "ablation_delta": -0.0004},
+                         {"method": "tvae", "feature": {"mmd": 0.30, "c2st_auc": 0.99},
+                          "ablation_delta": -0.0010}]}
+    sf = pages.synth_findings(synth)
+    assert sf["closest"] == "smote" and abs(sf["closest_ratio"] - 1.0) < 1e-9
+    assert sf["delta_min"] == -0.0010 and sf["delta_max"] == -0.0004
+    rows = pages.results_rows(results, synth,
+                              {"mean_latency_ms": 90.6, "latency_budget_ms": 2000,
+                               "events": 16670, "total_alerts": 667},
+                              {"feed_wallets_in_graph": 11, "graph_wallets": 822942,
+                               "attributed_clusters": 9},
+                              {"height": 120, "alerts": 9,
+                               "metrics": {"precision": 0.5, "recall": None}})
+    stages = [r["stage"] for r in rows]
+    assert stages == ["Detect", "Detect (graph models)", "Synthetic data", "Real time",
+                      "Attribute", "Live chain"]
+    assert "0.796" in rows[0]["meaning"] and "91 ms" in rows[3]["result"]
+    assert "recall -" in rows[-1]["result"]      # fresh chain: recall undefined
+    assert pages.results_rows({}, None, None, None, None) == []
+    assert pages.synth_findings(None) is None
+
+
+def test_about_md_table_escapes_pipes():
+    t = pages.md_table([{"a": "x|y", "b": 1}])
+    assert t.splitlines()[0] == "| A | B |" and r"x\|y" in t
+    assert pages.md_table([]) == ""

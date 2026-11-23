@@ -17,6 +17,7 @@ from bfp.dashboard import pages
 # Page registry: label -> render function. main() builds st.navigation over
 # these (one URL per page) and badges each with whether its artifacts exist.
 PAGES = {
+    "About the project": pages.about,
     "Overview": pages.overview,
     "Model comparison": pages.model_comparison,
     "Stream replay": pages.live_stream,
@@ -30,6 +31,7 @@ PAGES = {
 }
 
 ICONS = {
+    "About the project": ":material/info:",
     "Overview": ":material/dashboard:",
     "Model comparison": ":material/leaderboard:",
     "Stream replay": ":material/replay:",
@@ -44,7 +46,7 @@ ICONS = {
 
 # sidebar grouping, in pipeline order (every PAGES label appears exactly once)
 SECTIONS = {
-    "Start here": ["Overview"],
+    "Start here": ["About the project", "Overview"],
     "1 · Detect": ["Model comparison", "Stream replay", "Synthetic data"],
     "2 · Attribute & explain": ["Entity investigation", "Wallets & actors", "Threat feeds"],
     "3 · Live demo": ["Live chain"],
@@ -69,7 +71,7 @@ def main() -> None:
         ready = status.get(label, True)
         nav[label] = st.Page(fn, title=label if ready else f"{label} (no data)",
                              icon=ICONS[label] if ready else ":material/hourglass_empty:",
-                             url_path=_slug(label), default=label == "Overview")
+                             url_path=_slug(label), default=label == "About the project")
     pages.NAV.clear()
     pages.NAV.update(nav)
 
