@@ -37,11 +37,13 @@ Both routes need the **data artifacts** (section 2) first.
 
 The large data files are **not** stored in git. You need one of these:
 
-- **The team data drop (fastest).** Unzip the Members 1 and 2 archive into
+- **The team data drop (fastest).** Unzip the archive into
   `artifacts/` so that `artifacts/graph/`, `artifacts/splits/`, `artifacts/synth/`
   and `artifacts/wallets/` exist. Check that the fingerprint at the top of
   `artifacts/data_report.md` is `d07a1eec7eb8ae93`. `scripts/demo.py` refuses to
   run if it doesn't match.
+  Download Link: https://drive.google.com/file/d/1lxfJ-KsYQwUG4vDy_tuwYinJWxm3c0bm/view?usp=sharing
+  
 - **Rebuild from the raw data.** This needs Kaggle credentials for Elliptic.
   See [`DATA.md`](DATA.md) for the manual download steps (Elliptic2 needs a
   request form). The commands are:
