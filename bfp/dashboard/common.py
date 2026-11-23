@@ -227,6 +227,7 @@ def is_cti_linked(report: dict) -> bool:
 def stage_status() -> dict[str, bool]:
     """Which dashboard pages have their input artifacts (sidebar badges)."""
     return {
+        "About the project": True,
         "Overview": load_data_report() is not None or bool(load_results()),
         "Model comparison": bool(load_results()),
         "Stream replay": os.path.exists(f"{ARTIFACTS}/stream/replay.json"),
@@ -542,8 +543,13 @@ def _best_operating_point(r: dict):
     return t, f1[t], (r.get("precision") or {}).get(t), (r.get("recall") or {}).get(t)
 
 
-def _share(x: float) -> str:
-    """Percentage that never rounds 299/300 up to '100%'."""
+def _share(x: float | None) -> str:
+    """Percentage that never rounds 299/300 up to '100%'; '-' when undefined.
+
+    Recall is None on a fresh live chain until the first attacker address exists,
+    while precision may already be set (false alarms on normal traffic)."""
+    if x is None:
+        return "-"
     return f"{x:.0%}" if x in (0.0, 1.0) or 0.01 <= x <= 0.99 else f"{x:.1%}"
 def _page_ref(label: str):
     """st.Page object registered by app.main() under `label` (for st.page_link)."""

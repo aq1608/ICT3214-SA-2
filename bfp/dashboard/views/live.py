@@ -36,6 +36,29 @@ def live_summary(state: dict) -> str | None:
     return s
 
 
+#: the three panels of "What this demo shows" (what runs / the buttons / what it proves)
+LIVE_ABOUT = (
+    ("What is running",
+     "A private Bitcoin network (**regtest**, no real coins) mines a block every 5 s. The "
+     "**simulator** sends normal payments, including licit look-alikes (exchange batch payouts, "
+     "merchant sweeps) as false-positive traps. The **monitor** runs Detect → Attribute → "
+     "Explain on every new block with two detectors: **rules** and a **trained Random Forest** "
+     "that never sees the threat feed."),
+    ("Start attack / Stop attack",
+     "**Start attack** launches a simulated *DemoLocker* ransomware campaign, one stage per "
+     "block: ransom payment (address published on a simulated CTI feed) → 5-hop **peel chain** → "
+     "**fan-out** to 8 mules → **sweep** to one address → **cash-out** to an exchange. A red "
+     "banner names the current stage. **Stop attack** ends the campaign on the next block and "
+     "turns the automatic campaigns off; alerts already raised stay. Without a click, the "
+     "simulator also starts a campaign by itself at round 8 and every 40 blocks after that."),
+    ("What it proves",
+     "**Real time**: each block is scored in milliseconds; attackers are usually flagged in the "
+     "block they first appear. **Attribution**: alerts are linked to DemoLocker *through the "
+     "fund flow*. **Explanation**: reasons, fund-flow graph, STIX. **Measured**: the simulator "
+     "knows the real attacker addresses, so precision and recall are checked live, false alarms "
+     "included."),
+)
+
 HOW_LIVE = """
 A real Bitcoin node runs on this computer on a private test network (*regtest*). A simulator makes
 ordinary payments every few seconds and, when asked, runs a **simulated ransomware laundering
@@ -517,6 +540,12 @@ def live_chain() -> None:
                    "block is scored. Status and logs are on the Demo control page.")
         return
 
+    with st.expander("What this demo shows", icon=":material/school:", expanded=True):
+        cols = st.columns(3, gap="small")
+        for col, (title, body) in zip(cols, LIVE_ABOUT):
+            with col.container(border=True):
+                st.markdown(f"**{title}**")
+                st.markdown(body)
     with st.expander("How to read this page", icon=":material/help:"):
         st.markdown(HOW_LIVE)
     age0 = staleness_s(state0.get("updated"))
