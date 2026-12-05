@@ -1,231 +1,247 @@
-# Blockchain Forensics Pipeline (`bfp`)
+# Blockchain Forensics with Threat Intelligence
 
-ICT3214 Security Analytics - Coursework 2.
-An explainable ML pipeline: **Detect -> Attribute -> Explain** on the Bitcoin
-transaction graph, with threat-intelligence attribution, synthetic-data
-augmentation, real-time streaming, and a dashboard.
+[![CI](https://github.com/aq1608/ICT3214-SA-2/actions/workflows/ci.yml/badge.svg)](https://github.com/aq1608/ICT3214-SA-2/actions/workflows/ci.yml)
 
-> **Start with [`docs/USER_MANUAL.md`](docs/USER_MANUAL.md)**: install, run the
-> dashboard and the live demo, what every page shows, and how to reproduce every
-> number. The rest of this README is the team's working document (package layout
-> and ownership).
->
-> The shared `bfp.contracts` package is the contract every other package depends
-> on: import from it, and do not edit it without telling the team.
->
-> This folder (`ICT3214-SA-2/`) is the repository root. All paths below are
-> relative to it, and all commands are run from here (it already contains
-> `pyproject.toml`, `bfp/`, `tests/`, etc.) - there is no nested project folder.
+*ICT3214 Security Analytics · Coursework 2*
 
-## Before you code: dataset address check (Members 1 & 5)
+Criminals launder money through Bitcoin by moving it through chains of addresses
+until it reaches an exchange. This project is an **explainable, reproducible
+pipeline** that turns a model's risk score into evidence an investigator can act
+on:
 
-The original Elliptic dataset **anonymises transaction ids**, so it may contain
-no real Bitcoin addresses to match against the CTI feeds. Confirm what
-Elliptic/Elliptic++/Elliptic2 actually expose **first**. If addresses are
-anonymised, demonstrate attribution on a small **real-address subgraph** built
-from the Ransomwhere/OFAC feeds (pull their transactions via a public
-block-explorer API), while detection stays benchmarked on Elliptic. The address
-canonicaliser tolerates opaque ids by default (`address.strict_address_format:
-false` in `configs/default.yaml`). Do this address check before building the attribution demo.
+1. **Detect.** Score every transaction for money laundering with classical ML and
+   graph neural networks, under heavy class imbalance.
+2. **Attribute.** Match flagged wallets against threat-intelligence feeds (OFAC
+   SDN, Ransomwhere, CryptoScamDB), group them into actors, map their behaviour
+   to MITRE ATT&CK and export STIX 2.1.
+3. **Explain.** Show why something was flagged and where the money went: an
+   explanation subgraph, a fund-flow trace and a written forensic report.
 
-## Quick start (venv)
+On top of this: synthetic data for the rare illicit class, a real-time
+streaming scorer, a Streamlit dashboard, and a **live demo** where the whole loop
+runs on a private Bitcoin chain as blocks are mined.
 
-Run from the repository root (the folder containing this README):
+![Dashboard: About the project](shots/about_full.png)
 
+---
+
+## Results at a glance
+
+All detection numbers are on the **illicit class** of the Elliptic++ transaction
+graph. The models were trained on time steps 1–29, the winner was chosen on
+validation (steps 30–34), and the test set is steps 35–49, the same test window
+as Weber et al. (2019).
+
+| Detector | Val AUPRC | Test AUPRC | Test best-F1 |
+|---|---|---|---|
+| **Random Forest (selected)** | **0.986** | **0.803** | **0.808** |
+| Subgraph-contrastive GNN | 0.902 | 0.573 | 0.535 |
+| GraphSAGE | 0.846 | 0.562 | 0.548 |
+| GAT (rolling) | 0.917 | 0.531 | 0.551 |
+| Temporal GNN | 0.785 | 0.426 | 0.447 |
+| Isolation Forest (unsupervised) | 0.096 | 0.036 | 0.001 |
+| *Weber et al. 2019, published* | | | *RF 0.796 · GCN 0.418* |
+
+Full table (10 models, per-period breakdown): [`artifacts/results/comparison.md`](artifacts/results/comparison.md).
+
+What the results show:
+
+- **Random Forest beats every GNN** on these features, matching the published
+  finding. At its fixed operating threshold (0.5), its test F1 is 0.751.
+- **Concept drift is the main limitation.** After the dark-market shutdown at
+  step 43, illicit F1 falls from 0.83 (steps 35–42) to 0.03 (steps 43–49).
+  Every model fails there.
+- **Synthetic data:** the closest generator (SMOTE) is as near to held-out real
+  data as real data is to itself, but adding it barely changed validation
+  AUPRC (−0.003): no real gain, no harm.
+- **Real time:** the 16,670-transaction test period replayed as a stream scores
+  in about 90 ms per batch, against a 2,000 ms budget.
+- **Attribution:** only 11 of 822,942 Elliptic++ wallets appear in the CTI feeds
+  (9 named actors). Most feed entries are newer than the dataset, so we report
+  flagged clusters as unattributed instead of forcing a match, and show the
+  attribution stage working in full on the live chain.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart TD
+    raw[Elliptic++ CSVs<br/>OFAC · Ransomwhere · CryptoScamDB] --> data[1 · Data build<br/>graph · temporal split · address index]
+    data --> synth[2 · Synthetic data<br/>SMOTE · GraphSMOTE · CTGAN · TVAE · DiGress]
+    data --> detect
+    synth --> detect[3 · Detect + evaluate<br/>RF · Isolation Forest · GNNs<br/>one evaluator, AUPRC]
+    detect --> attribute[4 · Attribute<br/>feed match · actor clusters<br/>ATT&CK · STIX 2.1]
+    detect --> stream[Stream replay<br/>sliding window, 2,000 ms budget]
+    attribute --> explain[5 · Explain<br/>SubgraphX · fund flow<br/>forensic reports]
+    explain --> art[(artifacts/)]
+    stream --> art
+    subgraph live [Live demo · Docker profile]
+        node[bitcoind regtest<br/>1 block / 5 s] <--> sim[Simulator<br/>licit traffic + attacks]
+        node --> mon[Monitor<br/>rules + trained model]
+    end
+    mon --> art
+    art --> dash[Streamlit dashboard<br/>reads artifacts only]
+```
+
+The batch pipeline writes everything to `artifacts/`. The dashboard only reads
+those files and never trains or scores, so it starts quickly and stays stable in
+a presentation.
+
+---
+
+## Quick start
+
+The dashboard and demo read precomputed files in `artifacts/`. If your copy
+does not have them, see [Data artifacts](docs/USER_MANUAL.md#data-artifacts) in
+the user manual for the download, or how to rebuild them from the raw data.
+
+**Option A: Docker (recommended, includes the live demo)**
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\docker.ps1 start   # Windows
+```
 ```bash
-python -m venv .venv
-.venv\Scripts\activate          # Windows PowerShell
-pip install -e .[dev]            # core + pytest/hypothesis
-# add your package's extras as needed, e.g.:
-#   pip install -e .[graphml]    # torch + PyG (detect, stream)
-#   pip install -e .[synth]      # SDV (synth)
-#   pip install -e .[attribution]# stix2 (attribute)
-#   pip install -e .[ui]         # streamlit (dashboard)
-pytest                           # full suite (249 tests; needs every extra installed)
+scripts/docker.sh start                                              # WSL / macOS / Linux
 ```
 
-If `python` is not a full CPython on your machine, use your interpreter
-explicitly, e.g. `py -3.11 -m venv .venv` on Windows.
+This builds one CPU-only image, runs the batch pipeline once (about 5 minutes),
+starts the live chain and opens the dashboard at <http://localhost:8501/demo-control>.
+Stop everything with `docker.ps1 stop` (or `docker.sh stop`).
 
-## Run with Docker (reproducible)
+**Option B: Python 3.11 or 3.12**
 
-One CPU-only image (`Dockerfile`, pinned by `requirements.lock`) runs everything:
-
-```bash
-powershell -ExecutionPolicy Bypass -File scripts\docker.ps1 start   # everything, opens the dashboard
-docker compose up            # batch demo + dashboard only (no live chain), on :8501
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\activate
+pip install torch==2.13.0 --index-url https://download.pytorch.org/whl/cpu
+pip install -r requirements.lock
+pip install -e .[dev]
+python scripts/demo.py --seed 42        # run the pipeline
+python -m bfp.dashboard.serve           # dashboard on http://localhost:8501
+pytest                                  # test suite
 ```
 
-Rebuild every batch result from the raw data with `scripts/reproduce.sh` (inside
-the image; see the user manual, section 5). The one project image includes
-everything, the synthetic-data libraries (SDV, matplotlib) too.
+The live chain needs Docker. Everything else works in a venv.
 
-**Data.** Both graphs are built from the public Elliptic++ files
-(`configs/default.yaml`: `dataset: elliptic++`): the same 203,769 transactions,
-links, labels and time steps as the Kaggle Elliptic release, plus 17
-de-anonymised features, so the build needs no Kaggle login.
-`data/raw/MANIFEST.json` lists every raw file the build reads.
+**Full guide:** [`docs/USER_MANUAL.md`](docs/USER_MANUAL.md) covers installation, every
+dashboard page, configuration and troubleshooting.
 
-Keep the venv route above as well - markers may not have Docker.
+---
 
-## Live demo: real-time detection on a local Bitcoin chain
+## Live demo
 
-A Docker profile runs a private Bitcoin **regtest** node with simulated licit
-traffic and an on-demand ransomware laundering campaign (peel chain → fan-out →
-sweep → exchange cash-out). A monitor scores every block live through the
-existing scorer, attribution, STIX, fund-flow and report stages, shown on the
-dashboard's **Live chain** page. No real funds; the CTI entry is simulated.
+![Live chain page during a campaign](docs/live_demo/01_campaign_in_progress.jpg)
 
-Two detectors score every address: hand-written **rules** (laundering typologies
-+ closeness to a CTI-listed address) and a **trained model**, a Random Forest
-fitted on labelled data that a separate simulation generated
-(`scripts\docker.ps1 train-live`, `scripts/train_chain_detector.py`). The model
-sees behaviour only, never the feed, so it still flags a campaign when the feed
-is late (`BFP_FEED_DELAY`).
+A private Bitcoin **regtest** node mines a block every 5 seconds. A simulator
+sends ordinary payments and, on demand, a ransomware laundering campaign (peel
+chain → mules → consolidation → exchange cash-out). A monitor scores every new
+block through the same Attribute and Explain stages and the dashboard shows each
+alert as it happens.
 
-```bash
-powershell -ExecutionPolicy Bypass -File scripts\docker.ps1 start   # batch demo + dashboard + live chain
-powershell -ExecutionPolicy Bypass -File scripts\docker.ps1 stop    # stop + remove containers (chain kept)
+Two detectors run side by side:
+
+- **Rules**: laundering typologies plus closeness to a CTI-listed address. Precise,
+  but they depend on the feed.
+- **Trained model**: a Random Forest fitted on a separate simulated chain. It sees
+  behaviour only, never the feed, so it still catches a campaign when the feed
+  is late (`BFP_FEED_DELAY`), at the cost of more false alarms.
+
+Latest measured run (25 Nov 2026, 101 campaigns, block height 4,518):
+
+| Detector | Attacker addresses caught | False alarms | Precision | Recall |
+|---|---|---|---|---|
+| Rules | 2,021 / 2,021 | 2 | 0.999 | 1.000 |
+| Trained model | 1,979 / 2,021 | 286 | 0.874 | 0.979 |
+| Either (what the monitor alerts on) | 2,021 / 2,021 | 288 | 0.875 | 1.000 |
+
+Mean block latency was about 193 ms against a 2,000 ms budget.
+
+No real funds are involved, and the CTI entry (`DemoLocker (simulated)`) is
+labelled as simulated everywhere. These results show that the pipeline works
+end to end. They are **not** a real-world accuracy claim. Runbook, design and
+measured results: [`docs/LIVE_DEMO.md`](docs/LIVE_DEMO.md).
+
+---
+
+## Data and reproducibility
+
+- **Data.** [Elliptic++](https://github.com/git-disl/EllipticPlusPlus): 203,769
+  transactions and 234,355 payment links over 49 two-week time steps (the same
+  transactions as the Kaggle Elliptic release, plus de-anonymised features), and
+  822,942 wallet addresses. [`data/raw/MANIFEST.json`](data/raw/MANIFEST.json)
+  lists every raw file the build reads. Details: [`docs/DATA.md`](docs/DATA.md).
+- **No leakage.** Splits are by time. Scalers, imputers and synthetic generators
+  are fitted on the training window only, and validation and test stay 100% real.
+- **Pinned environment.** One Docker image, pinned by
+  [`requirements.lock`](requirements.lock).
+- **Deterministic.** The same seed gives byte-identical outputs.
+  `scripts/reproduce.sh` rebuilds every batch result from the raw data.
+- **Tested.** Unit, integration and Hypothesis property tests in [`tests/`](tests),
+  run by CI on every push.
+
+---
+
+## Repository layout
+
 ```
-(WSL / macOS: `scripts/docker.sh start|stop`.)
-
-`start` opens **http://localhost:8501/demo-control**: buttons to **Start attack** and
-**Reset live chain** (deletes the chain; the next start begins a fresh one),
-plus the status and logs of every component. The batch demo runs once in the
-background (~5 min); its progress shows there too. Watch an attack on
-**Live demo → Live chain**. Runbook, design, results and a presentation script:
-[`docs/LIVE_DEMO.md`](docs/LIVE_DEMO.md).
-
-## User manual
-
-How to install, run (Docker or venv) and use every dashboard page:
-[`docs/USER_MANUAL.md`](docs/USER_MANUAL.md).
-
-## Package layout
-
-All paths are relative to this repository root (`ICT3214-SA-2/`):
-
-```
-pyproject.toml   installable package `bfp` (this repo is the root)
-bfp/
-  contracts/   SHARED, implemented. Frozen data models + Protocols. Import only from here.
-  data/        Member 1  - graph build, temporal split, address_index
-  synth/       Member 2  - SMOTE / GraphSMOTE / CTGAN / TVAE / DiGress + MMD/Wasserstein
-  detect/      Members 3 & 4 - RF/IsoForest, GraphSAGE | Temporal GNN, Subgraph-Contrastive, compare
-  eval/        Member 6  - shared evaluation harness (AUPRC primary)
-  attribute/   Member 5  - feed matching, actor clustering, ATT&CK, STIX 2.1
-  explain/     Member 5  - SubgraphX/GNNExplainer, fund-flow tracing, forensic report, offline queue
-  stream/      Member 6  - streaming sliding-window scorer
-  chain/       live demo - regtest RPC client, incremental address graph, rule detector,
-                           trained detector (learned.py), simulator, monitor
-  dashboard/   Member 6  - Streamlit app: app.py (shell + navigation), common.py (artifact
-                           loaders, glossary, helpers), views/ (one module per page:
-                           overview, models, stream, synth, entities, wallets, feeds, live,
-                           control, reproduce), pages.py (re-exports all of it)
-configs/       default.yaml (seed, data, split cut points, address/synth/stream/explain settings)
-scripts/       demo.py (one-command reproducible demo), fetch_data.py (download datasets + feeds),
-               build_data.py (Member 1 rebuild), run_synth.py (Member 2 generate + validate),
-               train_detect.py, train_wallet_detector.py, run_attribution.py,
-               train_chain_detector.py (live-chain model), reproduce.sh (all batch steps),
-               docker.ps1 / docker.sh (start | stop | train-live)
-docs/          USER_MANUAL.md (start here), DATA.md (Member 1), SYNTH.md (Member 2),
-               ATTRIBUTION.md (Member 5), LIVE_DEMO.md, report/section_III_data.md
-artifacts/     generated outputs (graph/, splits/, checkpoints/, synth/, results/, reports/) - gitignored
-tests/         conftest fixtures, unit/integration tests + per-package property tests
-Dockerfile, docker-compose.yml, requirements.lock   reproducible-run scaffolding
-.github/workflows/ci.yml                             runs pytest on push/PR
+bfp/                  installable Python package
+  contracts/          shared frozen data models + Protocols every package depends on
+  data/               graph build, temporal split, address canonicalisation/index
+  synth/              synthetic generators + MMD / Wasserstein / C2ST validation
+  detect/             Random Forest, Isolation Forest, GraphSAGE, GCN, GAT,
+                      temporal GNN, subgraph-contrastive; model comparison
+  eval/               shared evaluator (AUPRC primary)
+  attribute/          feed matching, actor clustering, ATT&CK mapping, STIX 2.1
+  explain/            SubgraphX / GNNExplainer, fund-flow tracing, forensic reports
+  stream/             sliding-window streaming scorer
+  chain/              live demo: regtest client, rule + learned detectors, simulator, monitor
+  dashboard/          Streamlit app (one module per page in views/)
+  pipeline.py         end-to-end batch pipeline
+configs/default.yaml  seed, dataset, split cut points, and per-stage settings
+scripts/              demo.py, fetch/build data, training, attribution, live chain,
+                      reproduce.sh, docker.ps1 / docker.sh
+docs/                 user manual and per-stage documentation
+artifacts/            checkpoints, results, reports (generated)
+tests/                unit, integration and property-based tests
+Dockerfile, docker-compose.yml, requirements.lock
 ```
 
-## Who owns what - exact deliverables
+---
 
-All packages below are implemented and tested. Each one depends only on the
-shared `bfp.contracts` types. The tables list, per member, the **files they
-implemented**, the **config keys** they own, and the **external data/libraries**
-used.
+## Documentation
 
-### Member 1 - `bfp.data` (data foundation; build FIRST)
-
-| Implement (file) | What the class/function must do |
+| Document | Contents |
 |---|---|
-| `bfp/data/builder.py` | `GraphBuilderImpl.build(raw_dir, cfg) -> GraphArtifacts` - ingest raw CSVs, contiguous node ids, features/time_step/labels, provenance REAL, `validate_graph`, `SchemaError` on bad columns |
-| `bfp/data/split.py` | `TemporalSplitterImpl.split(graph, rule) -> SplitAssignment` - temporal split, no leakage, `LeakageError` on bad cut points |
-| `bfp/data/address.py` | `AddressCanonicalizerImpl.canonicalize(address)` (idempotent; tolerates opaque ids) + `build_index(graph, feeds) -> AddressIndex`; write `artifacts/address_index.parquet` |
+| [User manual](docs/USER_MANUAL.md) | Install, run, and use every dashboard page |
+| [Data](docs/DATA.md) | Sources, build steps, artifact layout, data dictionary |
+| [Synthetic data](docs/SYNTH.md) | Generators and statistical validation |
+| [Attribution & explainability](docs/ATTRIBUTION.md) | Feed matching, clustering, ATT&CK, STIX, explainers, coverage |
+| [Streaming](docs/STREAMING.md) | Sliding-window scorer and latency budget |
+| [Live demo](docs/LIVE_DEMO.md) | Regtest design, runbook, measured results, presentation script |
+| [Dashboard walkthrough](docs/DASHBOARD_WALKTHROUGH.md) | What every figure and chart shows |
+| [Team hand-off notes](docs/handoff/README.md) | Build-time notes passed between members (historical) |
 
-- **Produces (artifacts):** `artifacts/graph/`, `artifacts/splits/`, `artifacts/address_index.parquet`
-- **Config keys you own:** `seed`, `split.t_train_end`, `split.t_val_end`, `address.strict_address_format`
-- **Tests:** `tests/properties/test_data_properties.py`
-- **Run:** `python scripts/fetch_data.py` then `python scripts/build_data.py` (no data yet? `python -m bfp.data.mock --out data/mock`). Full docs, artifact layout and data dictionary: [`docs/DATA.md`](docs/DATA.md)
-- **Split changed to 29/34** (train 1-29, val 30-34, test 35-49) so the test set equals Weber et al.'s and illicit F1 is comparable with 0.796
-- **External data:** [Elliptic (Kaggle)](https://www.kaggle.com/datasets/ellipticco/elliptic-data-set) - [Elliptic++ (GitHub)](https://github.com/git-disl/EllipticPlusPlus) - [Elliptic2 (arXiv:2404.19109)](https://arxiv.org/abs/2404.19109)
+---
 
-### Member 2 - `bfp.synth` (synthetic data; after Member 1)
+## References
 
-| Implement (file) | What the class/function must do |
-|---|---|
-| `bfp/synth/generators.py` | `SmoteGenerator`, `GraphSmoteGenerator`, `CtganGenerator`, `TvaeGenerator`, `DiGressGenerator` - each `fit`/`generate`; stamp every row `Provenance.SYNTHETIC`; raise if `generate` before `fit`; never emit a real held-out row |
-| `bfp/synth/validate.py` | `DistributionValidatorImpl.mmd(...)`, `.wasserstein1(...)` on degree + clustering-coefficient distributions |
+**Datasets and threat intelligence**
+- Weber et al., *Anti-Money Laundering in Bitcoin* (Elliptic), 2019 · [Kaggle](https://www.kaggle.com/datasets/ellipticco/elliptic-data-set)
+- Elmougy & Liu, *Elliptic++*, 2023 · [GitHub](https://github.com/git-disl/EllipticPlusPlus)
+- Bellei et al., *Elliptic2* · [arXiv:2404.19109](https://arxiv.org/abs/2404.19109)
+- [OFAC SDN list](https://ofac.treasury.gov) · [Ransomwhere](https://doi.org/10.5281/zenodo.6512122) · [CryptoScamDB](https://cryptoscamdb.org)
+- [MITRE ATT&CK](https://attack.mitre.org) · [STIX 2.1 (OASIS)](https://docs.oasis-open.org/cti/stix/v2.1/stix-v2.1.html)
 
-- **Produces (artifacts):** `artifacts/synth/` (augmented sets with provenance flags), a validation report (MMD/Wasserstein tables)
-- **Config keys you own:** `synth.mmd_max`, `synth.wasserstein_max`
-- **Tests:** `tests/properties/test_synth_properties.py`
-- **Run:** `pip install -e .[synth]` then `python scripts/run_synth.py`; Members 3/4 load `artifacts/synth/<method>/graph` + `splits`. Docs: [`docs/SYNTH.md`](docs/SYNTH.md); report draft: [`docs/report/section_III_data.md`](docs/report/section_III_data.md)
-- **External libraries/sources:** [imbalanced-learn SMOTE](https://imbalanced-learn.org) - [SDV CTGAN/TVAE](https://docs.sdv.dev) - [GraphSMOTE (arXiv:2103.08826)](https://arxiv.org/abs/2103.08826) - [DiGress (arXiv:2209.14734)](https://arxiv.org/abs/2209.14734) - [AMLSim](https://github.com/IBM/AMLSim) - [IBM IT-AML / AMLworld (arXiv:2306.16424)](https://arxiv.org/abs/2306.16424)
+**Methods**
+- GraphSMOTE · [arXiv:2103.08826](https://arxiv.org/abs/2103.08826)
+- DiGress · [arXiv:2209.14734](https://arxiv.org/abs/2209.14734)
+- CTGAN / TVAE · [SDV](https://docs.sdv.dev)
+- TGN · [arXiv:2006.10637](https://arxiv.org/abs/2006.10637)
+- EvolveGCN · [arXiv:1902.10191](https://arxiv.org/abs/1902.10191)
+- Subgraph contrastive learning · [doi:10.3390/e26030211](https://doi.org/10.3390/e26030211)
+- SubgraphX · [arXiv:2102.05152](https://arxiv.org/abs/2102.05152)
+- GNNExplainer · [arXiv:1903.03894](https://arxiv.org/abs/1903.03894)
+- IBM AMLworld · [arXiv:2306.16424](https://arxiv.org/abs/2306.16424)
 
-### Member 3 - `bfp.detect` baseline + static (after Members 1, 2, 6)
-
-| Implement (file) | What the class/function must do |
-|---|---|
-| `bfp/detect/baseline.py` | `RandomForestDetector`, `IsolationForestDetector` - classical baseline/control; class-weighted; `fit`/`score`/`save`/`load` |
-| `bfp/detect/graphsage.py` | `GraphSageDetector` - static GNN; class-weighted / focal loss; `fit`/`score`/`save`/`load` |
-
-- Both subclass `bfp/detect/base.py` `BaseDetector` (implements `DetectorInference`). Do NOT change the base signatures.
-- **Produces (artifacts):** `artifacts/checkpoints/<model>/`, and an `EvaluationResult` per model to `artifacts/results/*.json`
-- **Config keys you own:** `detect.random_forest`, `detect.graphsage`
-- **Tests:** `tests/properties/test_detect_properties.py` (shared with Member 4 - coordinate)
-- **External libraries:** [scikit-learn](https://scikit-learn.org) - [PyTorch Geometric (GraphSAGE)](https://pytorch-geometric.readthedocs.io)
-
-### Member 4 - `bfp.detect` temporal + subgraph + comparison (after Members 1, 2, 6)
-
-| Implement (file) | What the class/function must do |
-|---|---|
-| `bfp/detect/temporal.py` | `TemporalGnnDetector` (TGN/TGAT) - dynamic GNN; focal loss; `fit`/`score`/`save`/`load` |
-| `bfp/detect/subgraph_contrastive.py` | `SubgraphContrastiveDetector` - SOTA target; focal loss; `fit`/`score`/`save`/`load` |
-| `bfp/detect/compare.py` | `compare_models(graph, split) -> DetectorInference` - train/evaluate all four via the shared `Evaluator` on identical splits; export the **winning detector** |
-
-- **Produces (artifacts):** `artifacts/checkpoints/`, the 4-model comparison table, the winning-detector checkpoint handed to Members 5 & 6
-- **Config keys you own:** `detect.temporal_gnn`, `detect.subgraph_contrastive`
-- **Tests:** `tests/properties/test_detect_properties.py` (shared with Member 3)
-- **External libraries/sources:** [PyG-Temporal](https://pytorch-geometric-temporal.readthedocs.io) - [Elliptic2 (arXiv:2404.19109)](https://arxiv.org/abs/2404.19109) - [Subgraph contrastive (doi:10.3390/e26030211)](https://doi.org/10.3390/e26030211) - [TGN (arXiv:2006.10637)](https://arxiv.org/abs/2006.10637) - [EvolveGCN (arXiv:1902.10191)](https://arxiv.org/abs/1902.10191)
-
-### Member 5 - `bfp.attribute` + `bfp.explain` (after the winning detector)
-
-| Implement (file) | What the class/function must do |
-|---|---|
-| `bfp/attribute/feeds.py` | `FeedMatcherImpl.match(...)` - honest matching; hit iff canonical key byte-equals a validated feed entry; schema-validate feeds |
-| `bfp/attribute/cluster.py` | `ActorClustererImpl.cluster(...)` - group into actors; `unattributed` when no feed match |
-| `bfp/attribute/attack.py` | `AttackMapperImpl.map_techniques(...)` - map to MITRE ATT&CK ids; none when no criteria met |
-| `bfp/attribute/stix.py` | `StixExporterImpl.export(...)` - schema-valid STIX 2.1 bundle; `StixValidationError` on invalid |
-| `bfp/explain/queue.py` | `ExplanationQueue.enqueue(...)` + worker - offline/async, 10000-cap, never blocks detection |
-| `bfp/explain/explainer.py` | `SubgraphXExplainer` (primary) + `GnnExplainerBaseline` (fallback) - connected subgraph + fidelity/sparsity |
-| `bfp/explain/flow.py` | `FundFlowTracerImpl.trace(...)` - fund-flow paths within <=5 hops |
-| `bfp/explain/report.py` | `ForensicReporterImpl.render(...)` - verdict + attribution + ATT&CK + STIX ref + path + fidelity/sparsity |
-
-- **Consumes:** winning detector (`DetectorInference`) from Member 4, `address_index` from Member 1
-- **Produces (artifacts):** `artifacts/reports/` (STIX bundles + forensic reports)
-- **Tests:** `tests/properties/test_attribute_properties.py`, `tests/properties/test_explain_properties.py`
-- **Run:** `pip install -e .[attribution]` then `python scripts/run_attribution.py` (add `--scores <npy> --reports N` once the detector lands). Docs + real-data coverage: [`docs/ATTRIBUTION.md`](docs/ATTRIBUTION.md)
-- **External libraries/sources:** [OFAC SDN](https://ofac.treasury.gov) - [Ransomwhere (doi:10.5281/zenodo.6512122)](https://doi.org/10.5281/zenodo.6512122) - [CryptoScamDB](https://cryptoscamdb.org) - [MITRE ATT&CK](https://attack.mitre.org) - [STIX 2.1 (OASIS)](https://docs.oasis-open.org/cti/stix/v2.1/stix-v2.1.html) - [python-stix2](https://stix2.readthedocs.io) - [SubgraphX (arXiv:2102.05152)](https://arxiv.org/abs/2102.05152) - [GNNExplainer (arXiv:1903.03894)](https://arxiv.org/abs/1903.03894)
-
-### Member 6 - `bfp.eval` + `bfp.stream` + `bfp.dashboard` (eval EARLY; stream/dashboard last)
-
-| Implement (file) | What the class/function must do |
-|---|---|
-| `bfp/eval/evaluator.py` | `EvaluatorImpl.evaluate(y_true, y_score) -> EvaluationResult` - ONE code path for all detectors; AUPRC primary + P/R/F1 @ p95-p99 + attribution + timing; raise on bad input |
-| `bfp/stream/scorer.py` | `StreamingScorerImpl.ingest(...)`, `.score_window(t)` - sliding-window; window unit per config; out-of-order reject; 2000 ms budget + degraded mode; forward above-threshold to Feed_Matcher |
-| `bfp/dashboard/app.py` | `main()` shell + page router over `PAGES` |
-| `bfp/dashboard/pages.py` | `overview`, `model_comparison`, `live_stream`, `entity_investigation`, `fund_flow_view`, `synthetic_validation`, `downloads` - read precomputed `artifacts/` only |
-
-- **`bfp.eval` is needed EARLY** (Members 3 & 4 depend on it). Build it right after Member 1.
-- **Config keys you own:** `stream.window_unit`, `stream.window_steps`, `stream.window_size_seconds`, `stream.latency_budget_ms`, `stream.operating_threshold`
-- **Tests:** `tests/properties/test_eval_properties.py`, `tests/properties/test_stream_properties.py`
-- **External libraries/sources:** [PyG-Temporal (arXiv:2104.07788)](https://arxiv.org/abs/2104.07788) - [Streamlit](https://streamlit.io)
+**Software:** [scikit-learn](https://scikit-learn.org) · [PyTorch Geometric](https://pytorch-geometric.readthedocs.io) · [imbalanced-learn](https://imbalanced-learn.org) · [python-stix2](https://stix2.readthedocs.io) · [Streamlit](https://streamlit.io) · [Bitcoin Core](https://bitcoincore.org)
