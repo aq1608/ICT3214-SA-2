@@ -47,11 +47,40 @@ The dashboard and `scripts/demo.py` read precomputed files from `artifacts/`:
 `graph/`, `splits/`, `synth/`, `wallets/`, `checkpoints/`, `results/` and so on.
 If your copy does not have them, either:
 
-- **Download the team data drop** and unzip it into `artifacts/`:
-  <https://drive.google.com/file/d/1lxfJ-KsYQwUG4vDy_tuwYinJWxm3c0bm/view?usp=sharing>.
-  The fingerprint at the top of `artifacts/data_report.md` must start with
-  `d07a1eec7eb8ae93`; `scripts/demo.py` refuses to run if it does not match.
-- **Rebuild them from the raw data** (section 5).
+- **Download them from the GitHub release**
+  [`data-v1`](https://github.com/aq1608/ICT3214-SA-2/releases/tag/data-v1)
+  (about 900 MB in total), or
+- **rebuild them from the raw data** (section 5).
+
+| Release file | Size | Contents |
+|---|---|---|
+| `artifacts-data-results.zip` | 297 MB | Graph, splits, wallet graph, address and feed indexes, wallet scores, data report, every `results*/` folder, the stream replay and the last live-chain state |
+| `artifacts-checkpoints.zip` | 308 MB | The trained detectors (`checkpoints/`), including the selected winner and the live-chain model |
+| `artifacts-synth-reports.zip` | 299 MB | The synthetic training sets (`synth/`) and the forensic reports and STIX bundles (`reports/`) |
+| `raw-feeds-snapshot.zip` | 4.5 MB | The threat-feed files the results were built from, plus `data/raw/MANIFEST.json` |
+| `SHA256SUMS.txt` | 1 KB | A SHA-256 checksum for each zip |
+
+Put the downloaded files in the repository root, then check and unpack them.
+Each zip already contains its `artifacts/` (or `data/raw/`) folder, so do not
+create one first.
+
+```powershell
+Get-FileHash *.zip -Algorithm SHA256        # compare with SHA256SUMS.txt
+```
+
+```powershell
+Get-ChildItem *.zip | ForEach-Object { tar -xf $_.FullName }
+```
+
+(On macOS / Linux: `sha256sum -c SHA256SUMS.txt`, then `for z in *.zip; do unzip -o "$z"; done`.)
+
+The fingerprint at the top of `artifacts/data_report.md` must start with
+`d07a1eec7eb8ae93`; `scripts/demo.py` refuses to run if it does not match.
+
+The raw Elliptic++ files are **not** in the release: they belong to their
+authors, and `scripts/fetch_data.py` downloads them from the authors' own folder
+(section 5.1). The feed snapshot is included because the publishers update their
+feeds, and fetching them again can shift the attribution counts slightly.
 
 ---
 
@@ -305,7 +334,11 @@ docker run --rm -v "${PWD}/data:/app/data" ict3214-sa-2:latest python scripts/fe
 Notes:
 
 - The feeds are updated by their publishers. Fetching them again changes their
-  checksums and can shift the feed counts slightly. The Elliptic++ files do not
+  checksums and can shift the feed counts slightly. To reproduce the published
+  numbers exactly, unzip `raw-feeds-snapshot.zip` from the
+  [`data-v1` release](https://github.com/aq1608/ICT3214-SA-2/releases/tag/data-v1)
+  first, then add `--skip-feeds` to the `fetch_data.py` command above so it
+  downloads only Elliptic++ and keeps the snapshot. The Elliptic++ files do not
   change.
 - Both graphs are built from the Elliptic++ files. They contain the same
   203,769 transactions, links, labels and time steps as the original Elliptic
