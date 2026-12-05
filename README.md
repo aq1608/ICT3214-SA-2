@@ -141,7 +141,8 @@ alert as it happens.
 
 Two detectors run side by side:
 
-- **Rules**: laundering typologies plus closeness to a CTI-listed address. Precise,
+- **Rules + anomaly**: laundering typologies, closeness to a CTI-listed address
+  and an Isolation Forest anomaly score. Precise,
   but they depend on the feed.
 - **Trained model**: a Random Forest fitted on a separate simulated chain. It sees
   behaviour only, never the feed, so it still catches a campaign when the feed
@@ -151,7 +152,7 @@ Latest measured run (25 Nov 2026, 101 campaigns, block height 4,518):
 
 | Detector | Attacker addresses caught | False alarms | Precision | Recall |
 |---|---|---|---|---|
-| Rules | 2,021 / 2,021 | 2 | 0.999 | 1.000 |
+| Rules + anomaly | 2,021 / 2,021 | 2 | 0.999 | 1.000 |
 | Trained model | 1,979 / 2,021 | 286 | 0.874 | 0.979 |
 | Either (what the monitor alerts on) | 2,021 / 2,021 | 288 | 0.875 | 1.000 |
 
@@ -175,7 +176,9 @@ measured results: [`docs/LIVE_DEMO.md`](docs/LIVE_DEMO.md).
   are fitted on the training window only, and validation and test stay 100% real.
 - **Pinned environment.** One Docker image, pinned by
   [`requirements.lock`](requirements.lock).
-- **Deterministic.** The same seed gives byte-identical outputs.
+- **Fixed seeds.** Seeds are fixed, and the data build is verified
+  byte-identical (`build_data.py --verify`). Model training is not guaranteed to
+  repeat bit for bit across machines.
   `scripts/reproduce.sh` rebuilds every batch result from the raw data.
 - **Tested.** Unit, integration and Hypothesis property tests in [`tests/`](tests),
   run by CI on every push.

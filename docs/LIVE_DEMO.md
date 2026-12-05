@@ -108,7 +108,7 @@ complement. It is **learned** from data the simulator generated, and it is given
 | Separate session | Training runs on its own chain with simulator seed 7; the demo chain uses seed 42, so the model always scores traffic it was not trained on |
 | In the monitor | Scores the same sliding window as the rules. An address is alerted when either detector crosses its threshold; every alert records which one(s) fired, and `state.json` reports precision / recall for each detector alone |
 
-```bash
+```powershell
 powershell -ExecutionPolicy Bypass -File scripts\docker.ps1 train-live   # ~15 min, demo stopped
 ```
 
@@ -125,10 +125,10 @@ Prerequisite: Docker Desktop. From the repo root (`ICT3214-SA-2/`).
 
 ### Start and stop (the script does only this)
 
-```bash
+```powershell
 powershell -ExecutionPolicy Bypass -File scripts\docker.ps1 start
 ```
-```bash
+```powershell
 powershell -ExecutionPolicy Bypass -File scripts\docker.ps1 stop
 ```
 
@@ -192,7 +192,7 @@ to the regtest node with `txindex`, and the dashboard's transaction IDs become
 clickable links to it. The monitor must be recreated with `BFP_EXPLORER_URL`
 set, which is why `monitor` is in the command. In PowerShell:
 
-```bash
+```powershell
 $env:BFP_EXPLORER_URL = "http://localhost:3002"
 ```
 ```bash
@@ -321,7 +321,8 @@ running for about 11 hours with automatic campaigns, up to block height 4,518.
 4. Each block, a new peel hop turns orange. Open one hop: **unattributed** (no feed lists it), but the fund flow is **N hops downstream of DemoLocker**, and the bar chart explains *why* (`exposure`, `peel_chain`, `rapid_pass_through`).
 5. Select the ransom address: **attributed** to DemoLocker, ATT&CK **T1486/T1657**, **STIX 2.1** bundle. Expand the forensic report and download the STIX.
 6. Scroll to the **fund-flow graph**: ransom → peel chain → fan-out → mules → consolidation → exchange. *"This is where an exchange compliance team would freeze the deposit."*
-7. Close with the precision/recall card and the latency chart (budget 2000 ms, actual ~11 ms).
+7. Close with the precision/recall card and the latency chart (budget 2000 ms; read the current mean off the chart. With both detectors
+   it was about 30 ms on 16 Nov and about 193 ms on the 25 Nov long run).
 
 Press **Pause updates** before scrolling, so the page doesn't jump while you talk (**Resume updates** to follow new blocks again).
 

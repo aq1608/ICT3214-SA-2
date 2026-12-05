@@ -27,7 +27,8 @@ commands are run from the repository root, `ICT3214-SA-2/`.
 | A browser | The dashboard is served on `http://localhost:8501` |
 
 No Python installation is needed on the host: everything runs inside the
-project image. Python 3.11 with a virtual environment also works (section 6).
+project image. Python 3.11 or 3.12 with a virtual environment also works
+(section 6).
 
 **What is in the submission**
 
@@ -88,7 +89,7 @@ feeds, and fetching them again can shift the attribution counts slightly.
 
 **Windows (PowerShell)**
 
-```bash
+```powershell
 powershell -ExecutionPolicy Bypass -File scripts\docker.ps1 start
 ```
 
@@ -116,7 +117,7 @@ wait for the batch demo.
 
 To stop everything:
 
-```bash
+```powershell
 powershell -ExecutionPolicy Bypass -File scripts\docker.ps1 stop
 ```
 
@@ -217,7 +218,7 @@ every new block and scores every address with two detectors:
 
 | Detector | How it works | Uses the threat feed? |
 |---|---|---|
-| Rules | Hand-written laundering patterns, plus how close an address is to one listed on the (simulated) threat feed | Yes |
+| Rules + anomaly | Hand-written laundering patterns, how close an address is to one listed on the (simulated) threat feed, and an Isolation Forest anomaly score | Yes |
 | Trained model | A Random Forest trained on labelled data that an earlier simulation generated | No: behaviour only |
 
 An address becomes an alert when either detector crosses its threshold.
@@ -253,7 +254,7 @@ stay. Run the start script again for a fresh chain (about 30 seconds).
 The trained model ships in `artifacts/checkpoints/chain_model.pkl`. To train it
 again from newly generated data, stop the demo and run:
 
-```bash
+```powershell
 powershell -ExecutionPolicy Bypass -File scripts\docker.ps1 train-live
 ```
 
@@ -281,7 +282,7 @@ By default the simulated threat feed lists the ransom address at once, so the
 rules catch everything. Real feeds are slower. To withhold each feed entry for
 12 blocks, which is longer than a campaign lasts:
 
-```bash
+```powershell
 $env:BFP_FEED_DELAY = "12"; powershell -ExecutionPolicy Bypass -File scripts\docker.ps1 start
 ```
 
@@ -307,8 +308,8 @@ Set these before the start script; all are optional.
 ## 5. Reproduce the results
 
 Every number on the dashboard comes from a file in `artifacts/`, and every file
-is written by one script. Seeds are fixed (42), so the same inputs give the same
-outputs. The **Reproduce** page lists the same steps and shows how old each
+is written by one script. Seeds are fixed (42). The data build is verified byte-identical (5.3); model
+training is not guaranteed to repeat bit for bit on other machines. The **Reproduce** page lists the same steps and shows how old each
 result is.
 
 ### 5.1 Get the raw data
@@ -405,44 +406,44 @@ docker run --rm -v "${PWD}/tests:/app/tests" -v "${PWD}/pyproject.toml:/app/pypr
 
 Python 3.11 or 3.12 is required.
 
-```bash
-python -m venv .venv
+```powershell
+py -3.12 -m venv .venv
 ```
 
-```bash
+```powershell
 .venv\Scripts\activate
 ```
 
-```bash
+```powershell
 pip install torch==2.13.0 --index-url https://download.pytorch.org/whl/cpu
 ```
 
-```bash
+```powershell
 pip install -r requirements.lock
 ```
 
-```bash
+```powershell
 pip install -e .[dev]
 ```
 
 On macOS / Linux, activate with `source .venv/bin/activate` instead. Then the
 scripts run directly, for example:
 
-```bash
+```powershell
 python scripts/demo.py --seed 42
 ```
 
 | Option | Default | Meaning |
 |---|---|---|
 | `--detector` | `random_forest` | Which detector to use. The benchmark winner is in `artifacts/checkpoints/winner.json` |
-| `--seed` | `42` | Random seed. The same seed gives byte-identical outputs |
+| `--seed` | `42` | Random seed. Seeds are fixed; only the data build is verified byte-identical |
 | `--max-reports` | `25` | How many flagged transactions get a full forensic report |
 | `--no-attribution` | off | Skip the feed matching / STIX stage |
 | `--artifacts` / `--out` | `artifacts` | Input folder and output folder |
 
 The dashboard starts with:
 
-```bash
+```powershell
 python -m bfp.dashboard.serve
 ```
 
@@ -521,9 +522,10 @@ The streaming scorer's design (windows, latency budget, degraded mode) is in
   precision and recall show that the pipeline works end to end. They are not a
   claim about real-world accuracy. The trained model in particular has learned
   this simulator's campaign shape, including its typical amounts.
-- **The trained live model raises false alarms the rules do not.** On the demo
-  chain it caught 218 of 220 attacker addresses without any feed information,
-  with 36 false alarms: ordinary wallets' change chains look like peel chains.
+- **The trained live model raises false alarms the rules do not.** In the 25 Nov 2026
+  long run (101 campaigns) it caught 1,979 of 2,021 attacker addresses without
+  any feed information, with 286 false alarms: ordinary wallets' change chains
+  look like peel chains.
   The Live chain page shows each detector separately (`docs/LIVE_DEMO.md`,
   section 4).
 - **The headline Random Forest score is 0.803 test AUPRC** (best illicit F1
