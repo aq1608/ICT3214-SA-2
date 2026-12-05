@@ -1,4 +1,4 @@
-"""Contrastive GNN detector - SOTA target (Member 4).
+"""Contrastive GNN detector - SOTA target.
 
 A GraphSAGE encoder trained with a combined objective: supervised
 class-weighted cross-entropy on the labelled nodes PLUS a GraphCL-style
@@ -42,7 +42,7 @@ def _contrastive_net(in_dim: int, hidden_dim: int, num_layers: int, dropout: flo
 
 
 class SubgraphContrastiveDetector(InductiveGnnDetector):
-    """Contrastive GraphSAGE encoder + classifier head. Member 4."""
+    """Contrastive GraphSAGE encoder + classifier head."""
 
     model_id = "subgraph_contrastive"
 

@@ -1,4 +1,4 @@
-"""MITRE ATT&CK mapping (Member 5).
+"""MITRE ATT&CK mapping.
 
 Map a cluster''s behaviour only to techniques whose criteria are satisfied;
 return nothing and mark no-mapped-technique when none match.

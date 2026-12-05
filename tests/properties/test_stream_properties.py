@@ -1,4 +1,4 @@
-"""Property-based tests for the streaming scorer (Member 6).
+"""Property-based tests for the streaming scorer.
 
 Property 11 - streaming window soundness: score_window(t) only scores nodes with
 time in [t - window_size, t]. Validates Requirement 11.1.

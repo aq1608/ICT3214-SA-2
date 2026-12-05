@@ -1,4 +1,4 @@
-"""Property-based tests for the shared Evaluator (Member 6).
+"""Property-based tests for the shared Evaluator.
 
 Property 9 - evaluation determinism & parity: identical (y_true, y_score) -> an
 identical EvaluationResult, regardless of which detector produced the scores and

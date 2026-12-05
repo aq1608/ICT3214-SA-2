@@ -1,4 +1,4 @@
-"""Train/val/test splits with no look-ahead leakage (Member 1).
+"""Train/val/test splits with no look-ahead leakage.
 
 :class:`TemporalSplitterImpl` is the one every detection model uses: it cuts the
 *labelled* nodes by ``time_step``, so no training node is ever newer than a

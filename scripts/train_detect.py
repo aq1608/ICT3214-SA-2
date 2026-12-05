@@ -1,4 +1,4 @@
-"""Train and benchmark the detectors on the real Elliptic data (Members 3 & 4).
+"""Train and benchmark the detectors on the real Elliptic data.
 
 Loads the committed artifacts (fingerprint d07a1eec...), trains each detector on
 the train split via `compare_models`, picks the winner on validation AUPRC,

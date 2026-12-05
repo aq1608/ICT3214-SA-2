@@ -1,4 +1,4 @@
-"""Property-based tests for bfp.data (Member 1).
+"""Property-based tests for bfp.data.
 
 Properties 1-4 - no temporal leakage, split coverage/disjointness,
 canonicalization idempotency, address-index bijection. Plus builder behaviour on

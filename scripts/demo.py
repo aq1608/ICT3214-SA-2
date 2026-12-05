@@ -1,4 +1,4 @@
-"""One-command reproducible demo (Members 6 / integrator, Requirements 12.3-12.4).
+"""One-command reproducible demo.
 
 Runs the whole pipeline end to end on the committed artifacts and writes
 investigator-ready outputs under `artifacts/reports/`:
@@ -286,7 +286,7 @@ def main() -> int:
         split = dio.load_split(split_dir)
     except Exception as exc:
         print(f"FAILED [load data from {args.artifacts!r}]: {exc}", file=sys.stderr)
-        print("Hint: unzip the Members 1&2 artifacts into artifacts/ first.", file=sys.stderr)
+        print("Hint: unzip the data artifacts into artifacts/ first (see docs/USER_MANUAL.md).", file=sys.stderr)
         return 1
 
     fp = dio.graph_fingerprint(graph)[:16]

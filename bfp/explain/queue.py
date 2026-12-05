@@ -1,4 +1,4 @@
-"""Offline/async explanation queue (Member 5).
+"""Offline/async explanation queue.
 
 Enqueue within 5 ms and return immediately; run computation off the detection
 thread/process; reject when the 10000-capacity queue is full; never interrupt

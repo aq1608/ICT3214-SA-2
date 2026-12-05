@@ -1,4 +1,4 @@
-"""Four-model comparison and winning-detector selection (Member 4).
+"""Four-model comparison and winning-detector selection.
 
 Trains every detector on the IDENTICAL split and runs every model's predictions
 through the one shared evaluator, so the numbers are comparable (design
@@ -15,7 +15,7 @@ Outputs (when the directories are set):
 - ``<results_dir>/comparison.md``    - the comparison table for the report
 - ``<checkpoints_dir>/<model_id>.pkl`` - every fitted detector
 - ``<checkpoints_dir>/winner.pkl`` + ``winner.json`` - the winning detector,
-  loadable with :func:`load_winner` (handed to Members 5 & 6)
+  loadable with :func:`load_winner` (used by attribution, streaming and the demo)
 """
 from __future__ import annotations
 

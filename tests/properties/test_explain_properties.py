@@ -1,4 +1,4 @@
-"""Property-based tests for bfp.explain (Member 5).
+"""Property-based tests for bfp.explain.
 
 Property 10 - explanation adds no detection latency: enqueue returns within
               5 ms and never waits on the explainer, a full queue rejects

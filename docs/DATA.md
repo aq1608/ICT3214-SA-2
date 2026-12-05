@@ -1,4 +1,4 @@
-# Member 1 - Data pipeline README + data dictionary
+# Data pipeline README + data dictionary
 
 Everything in `bfp/data/` plus `scripts/fetch_data.py` and `scripts/build_data.py`.
 One command rebuilds the exact graph, splits and address index from raw files.
@@ -162,7 +162,7 @@ addresses, so each is counted once. Feed counts change as the feeds are updated.
 | `node_features` | float32 (N,F) | See feature groups below |
 | `time_step` | int32 | Elliptic time step 1..49 (each ~2 weeks, all txs of one step form connected components appearing within ~3 hours); wallets: first step the address appears; Elliptic2: 0 |
 | `labels` | int8 | 1 illicit (Elliptic class "1"), 0 licit (class "2"), -1 unknown ("unknown"/"3"). Wallet classes come from `wallets_classes.csv`. Elliptic2: 1 if the node is in any "suspicious" subgraph, otherwise 0 (it is then in a licit subgraph; background clusters are not in the graph) |
-| `provenance` | int8 | 0 REAL, 1 SYNTHETIC (Member 2) |
+| `provenance` | int8 | 0 REAL, 1 SYNTHETIC |
 
 ### Feature groups
 
@@ -224,40 +224,37 @@ rather than added as duplicates.
 `licit`, `illicit_to_licit`, `illicit_share`, `synthetic`; `cross_split_labelled_edges`,
 `edges_crossing_time_steps`; SHA-256 of each node-id array.
 
-## 8. Schema for Member 6 (streaming)
+## 8. Schema for the streaming scorer
 
 The streaming scorer consumes the same arrays in time order: replay
 `time_step = 1..49`, each window = the nodes with that time step, the edges whose
 endpoints are both in it (Elliptic edges never cross steps), the feature rows, and
 `node_map.raw_id` as the external key. Window unit `time_steps` (config `stream.*`).
 
-## 9. Hand-off: who needs what
+## 9. Which stage reads which artifact
 
-`artifacts/` is gitignored, so share it separately (for example a zip on the group
-drive) rather than through Git. Never share or report mock output.
-
-| Member | Needs | Used for |
+| Stage | Reads | Used for |
 |---|---|---|
-| 2 - synthetic data | `artifacts/graph/`, `artifacts/splits/` | Generators and augmented sets |
-| 3 - baselines, GraphSAGE | `artifacts/graph/`, `artifacts/splits/`, train counts from `data_report.md` | Training, `pos_weight` |
-| 4 - temporal, subgraph | As Member 3, plus `artifacts/elliptic2/` | Subgraph work (labelled subgraphs only, see section 4) |
-| 5 - attribution, explanation | `artifacts/address_index.parquet`, `wallet_tx_index.parquet`, `feed_addresses.parquet`, `artifacts/wallets/`, `artifacts/graph/` | Feed matching, actor context, fund-flow tracing |
-| 6 - eval, stream, dashboard | `artifacts/graph/`, `artifacts/splits/`, `data_report.md`, section 8 above | Time-ordered replay, dataset statistics |
+| Synthetic data | `artifacts/graph/`, `artifacts/splits/` | Generators and augmented sets |
+| Baselines, GraphSAGE | `artifacts/graph/`, `artifacts/splits/`, train counts from `data_report.md` | Training, `pos_weight` |
+| Temporal, subgraph detectors | As the baselines, plus `artifacts/elliptic2/` | Subgraph work (labelled subgraphs only, see section 4) |
+| Attribution, explanation | `artifacts/address_index.parquet`, `wallet_tx_index.parquet`, `feed_addresses.parquet`, `artifacts/wallets/`, `artifacts/graph/` | Feed matching, actor context, fund-flow tracing |
+| Evaluation, streaming, dashboard | `artifacts/graph/`, `artifacts/splits/`, `data_report.md`, section 8 above | Time-ordered replay, dataset statistics |
 
-Before sharing:
+Checks after a build:
 
 1. `python scripts/build_data.py --verify` prints `IDENTICAL`.
 2. `artifacts/wallet_tx_index.parquet` exists. If not, the Elliptic++ actor edge lists
    were not found (see section 1).
 3. The "Address alignment" tables of `artifacts/wallets/data_report.md` and
    `artifacts/data_report.md` show how many feed wallets resolve. If that is close to
-   zero, tell Member 5 early: the feeds are mostly newer than the Elliptic period, so
-   the block-explorer fallback in the root README may be needed.
-4. Post the `Fingerprint` line of `data_report.md`, so everyone can confirm they are on
+   zero, expect low attribution coverage: the feeds are mostly newer than the Elliptic
+   period.
+4. Compare the `Fingerprint` line of `data_report.md` to confirm two machines are on
    the same build. All detectors have to be compared on identical splits.
 
-Remind everyone that `-1` means unknown: those nodes stay in the graph for message
-passing, are in no split, and must not reach a loss or a metric. Member 3's and 4's
+Note that `-1` means unknown: those nodes stay in the graph for message
+passing, are in no split, and must not reach a loss or a metric. The GNNs'
 `to_pyg` (`bfp/data/io.py`) needs only `pip install torch torch-geometric`. The full
 `.[graphml]` extra also installs `torch-geometric-temporal`, whose `torch-sparse`
 dependency can fail to build on very new Python versions.

@@ -1,6 +1,6 @@
-"""Leak-free augmentation helpers (Member 2).
+"""Leak-free augmentation helpers.
 
-Typical use (integration script / Members 3-4 via artifacts on disk)::
+Typical use (integration script, or the detectors via artifacts on disk)::
 
     view = train_view(graph, split)          # labels outside train masked to -1
     gen = GraphSmoteGenerator(seed=42); gen.fit(view)

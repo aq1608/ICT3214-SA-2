@@ -1,4 +1,4 @@
-# Pinned CPU dependency set for the full pipeline (owner: Member 6 / integrator).
+# Pinned CPU dependency set for the full pipeline.
 #
 # VALIDATED on Python 3.11/3.12 (CPU): these versions install cleanly and run
 # the end-to-end demo (data -> detect -> attribute -> explain -> report) plus
@@ -11,7 +11,7 @@
 #   pip install torch==2.13.0 --index-url https://download.pytorch.org/whl/cpu
 #   pip install -r requirements.lock
 
-# --- core (Member 1 data, shared) ---
+# --- core ---
 numpy==2.1.1
 pandas==2.2.2
 networkx==3.6.1
@@ -19,17 +19,17 @@ PyYAML==6.0.2
 pyarrow==26.0.1
 scipy==1.14.1
 
-# --- detection: classical + GNNs (Members 3 & 4) ---
+# --- detection: classical + GNNs ---
 scikit-learn==1.5.2
 imbalanced-learn==0.12.3
 joblib==1.4.2
 torch==2.13.0              # install from the CPU index (see note above)
 torch-geometric==2.8.1
 
-# --- dashboard (Member 6) ---
+# --- dashboard ---
 streamlit==1.40.2          # dashboard-only; the light Dockerfile.dashboard also installs this
 
-# --- synthetic data (Member 2): CTGAN / TVAE via SDV, validation plots ---
+# --- synthetic data: CTGAN / TVAE via SDV, validation plots ---
 # Part of the one project image (there is no separate synth image). These are the
 # exact versions pip resolved with the core pins above (`pip check` clean).
 sdv==2.2.0

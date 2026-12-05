@@ -1,4 +1,4 @@
-"""Download raw datasets and CTI feeds into data/raw/ (Member 1 / integrator).
+"""Download raw datasets and CTI feeds into data/raw/.
 
     python scripts/fetch_data.py                 # feeds + try datasets
     python scripts/fetch_data.py --skip-datasets # feeds only

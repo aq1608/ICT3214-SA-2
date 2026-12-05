@@ -1,6 +1,6 @@
-"""Unit tests for the Member 4 strict-inductive GNN detectors.
+"""Unit tests for the strict-inductive GNN detectors.
 
-Covers the scoring contract plus the two properties Member 5's explainers rely
+Covers the scoring contract plus the two properties the explainers rely
 on: ``score_graph`` runs the model on the graph it is given, and disjoint
 components are scored independently. Also checks that training never sees
 test-period data. Skipped when torch / torch-geometric are not installed.
@@ -59,7 +59,7 @@ def test_score_graph_uses_the_given_graph(fitted, mock_training_graph):
 
 
 def test_disjoint_union_scores_components_independently(fitted, mock_training_graph):
-    """Member 5 batches masked copies as one disjoint-union graph."""
+    """The explainers batch masked copies as one disjoint-union graph."""
     g = mock_training_graph
     n = g.num_nodes
     union = GraphArtifacts(

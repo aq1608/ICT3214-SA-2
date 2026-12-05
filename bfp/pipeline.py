@@ -1,6 +1,6 @@
 """End-to-end batch pipeline: Detect -> Attribute -> Explain -> Report.
 
-This module is the pipeline's COMPOSITION ROOT. Unlike the member subpackages
+This module is the pipeline's COMPOSITION ROOT. Unlike the stage subpackages
 (which import only from `bfp.contracts` so they stay decoupled), the composition
 root is allowed to import the concrete implementations and wire them together -
 that is its whole purpose, exactly as the design's "Example Usage" shows.
@@ -123,7 +123,7 @@ def run_pipeline_on(
         flagged_scores = np.concatenate(
             [flagged_scores, np.asarray(detector.score(extra), dtype=np.float64)])
 
-    # 2) ATTRIBUTE (Member 5): match flagged wallets against the CTI feeds,
+    # 2) ATTRIBUTE: match flagged wallets against the CTI feeds,
     #    cluster into actors, map ATT&CK. Without an address index every
     #    flagged node is honestly "unattributed".
     exporter = StixExporterImpl(cfg.stix_timestamp)

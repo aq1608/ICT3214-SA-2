@@ -220,7 +220,6 @@ Dockerfile, docker-compose.yml, requirements.lock
 | [Streaming](docs/STREAMING.md) | Sliding-window scorer and latency budget |
 | [Live demo](docs/LIVE_DEMO.md) | Regtest design, runbook, measured results, presentation script |
 | [Dashboard walkthrough](docs/DASHBOARD_WALKTHROUGH.md) | What every figure and chart shows |
-| [Team hand-off notes](docs/handoff/README.md) | Build-time notes passed between members (historical) |
 
 ---
 

@@ -1,4 +1,4 @@
-# Streaming detection: design note (Member 6)
+# Streaming detection: design note
 
 ## What it does
 
@@ -45,7 +45,7 @@ use it as a runtime dependency:
    incremental rescoring, so those would have been needed on top of it anyway.
 3. **The winning detector is not temporal.** Random Forest won on validation
    AUPRC (see `artifacts/results/comparison.md`). The temporal GNN (TGAT-style,
-   implemented in core PyG by Member 4) came fourth. A snapshot iterator built
+   implemented in core PyG) came fourth. A snapshot iterator built
    around a temporal GNN would have served the losing model.
 
 `StreamingScorerImpl` follows the same snapshot-per-time-step model as

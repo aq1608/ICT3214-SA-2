@@ -1,17 +1,17 @@
 """Live chain monitor: the real-time Detect -> Attribute -> Explain loop.
 
 Composition root for the live demo (like ``bfp.pipeline``, it may import the
-concrete member implementations). For every new block on the node it:
+concrete package implementations). For every new block on the node it:
 
 1. ingests the block into the incremental address graph (``LiveAddressGraph``);
-2. streams the touched addresses through Member 6's ``StreamingScorerImpl``
+2. streams the touched addresses through the ``StreamingScorerImpl``
    (sliding window in *blocks*, 2000 ms latency budget, degraded mode) wrapping
    the ``ChainRiskDetector`` (rules + anomaly), and - when a trained model is
    present (``artifacts/checkpoints/chain_model.pkl``, written by
    ``scripts/train_chain_detector.py``) - scores the same addresses with the
    ``LearnedChainDetector``. An address is alerted when either detector crosses
    its threshold, and every alert records which one(s) fired;
-3. for every address above threshold: Member 5's feed matching, actor
+3. for every address above threshold: feed matching, actor
    clustering, ATT&CK mapping, STIX 2.1 export, fund-flow tracing to
    CTI-listed addresses, and a forensic report;
 4. scores itself against the simulator's ground truth (precision / recall,

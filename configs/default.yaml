@@ -4,7 +4,7 @@
 seed: 42
 
 data:
-  # Member 1. Build with:  python scripts/build_data.py --config configs/default.yaml
+  # Build with:  python scripts/build_data.py --config configs/default.yaml
   # dataset: elliptic | elliptic++ | elliptic++wallets | elliptic2
   # elliptic++ = the same 203,769 transactions, edges, labels and time steps as the
   # Kaggle Elliptic release (so results stay comparable with Weber et al.), plus 17
@@ -61,7 +61,7 @@ detect:
   train_graph: artifacts/synth/smote/graph
   train_split: artifacts/synth/smote/splits
   refit_train_val: true
-  # Placeholder hyperparameters - owners (Members 3 & 4) refine these.
+  # Placeholder hyperparameters; tune as needed.
   random_forest:
     n_estimators: 200
   graphsage:
@@ -73,7 +73,7 @@ detect:
     hidden_dim: 128
 
 synth:
-  # Acceptance thresholds for synthetic-data validation (Member 2).
+  # Acceptance thresholds for synthetic-data validation.
   # mmd = RBF-kernel MMD (median-heuristic bandwidth, range 0..1.41);
   # wasserstein = W1 in units of the real sample's std. Both: 0 = identical.
   mmd_max: 0.1

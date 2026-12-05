@@ -1,4 +1,4 @@
-# Single CPU image for the whole pipeline (Member 6 / integrator).
+# Single CPU image for the whole pipeline.
 #
 # One image, used by BOTH compose services:
 #   - `demo`      runs scripts/demo.py once (fits the detector, writes reports)

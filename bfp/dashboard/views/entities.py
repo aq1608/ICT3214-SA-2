@@ -152,7 +152,7 @@ def _feature_reasons(st, r: dict) -> None:
 
 
 def _coverage_panel(st, summary: dict) -> None:
-    """Why most top alerts are unattributed: Member 5's coverage numbers."""
+    """Why most top alerts are unattributed: the attribution coverage numbers."""
     cov = load_coverage()
     with st.expander("Why are so few top alerts attributed?", icon=":material/info:"):
         if cov is None:

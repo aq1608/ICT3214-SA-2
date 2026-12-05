@@ -1,4 +1,4 @@
-"""Schema-faithful mock raw data (Member 1).
+"""Schema-faithful mock raw data.
 
 The real datasets need a Kaggle account, a Google-Drive download and a request
 form, which makes CI and a fresh clone awkward. :func:`make_mock` writes files

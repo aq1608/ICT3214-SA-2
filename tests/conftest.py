@@ -1,7 +1,7 @@
 """Shared pytest fixtures for the bfp test suite.
 
-Group mates: add real fixtures here (sample graph, splits, feeds) as your
-packages land. Keep fixture names stable so other members can reuse them.
+Add shared fixtures here (sample graph, splits, feeds). Keep fixture names
+stable: many test modules reuse them.
 """
 from __future__ import annotations
 
@@ -34,8 +34,8 @@ def mock_training_graph() -> GraphArtifacts:
     Mimics the Elliptic setup: imbalanced licit/illicit classes with a block of
     `unknown` (-1) labels, several time steps assigned so every temporal split
     partition is non-empty, and separable-ish features so a classifier can
-    actually learn. Lets Members 3 & 4 develop detectors before Member 1's real
-    graph lands (README rule 3: mock upstream artifacts).
+    actually learn. Lets the detectors be tested without the real
+    data build.
 
     210 nodes, 10 features, ~10% illicit among labelled nodes, 30 unknown.
     Time steps: nodes are split into thirds -> ts 1-2 (train), ts 3 (val),

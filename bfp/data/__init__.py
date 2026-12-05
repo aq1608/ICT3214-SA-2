@@ -1,4 +1,4 @@
-"""Member 1 - Data Engineering & Graph Construction.
+"""Data Engineering & Graph Construction.
 
 Builds the wallet-transaction graph, the leak-free temporal splits and the
 canonical address index every other package consumes.

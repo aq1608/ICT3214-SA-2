@@ -1,4 +1,4 @@
-"""Unit tests for the streaming scorer (Member 6).
+"""Unit tests for the streaming scorer.
 
 Covers out-of-order rejection (11.4), eviction, threshold forwarding (11.8), and
 the degraded-mode transition (11.6-11.7).

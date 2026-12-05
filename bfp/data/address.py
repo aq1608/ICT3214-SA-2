@@ -1,4 +1,4 @@
-"""Address canonicalization + address_index (Member 1).
+"""Address canonicalization + address_index.
 
 Two jobs:
 
@@ -8,7 +8,7 @@ Two jobs:
    anonymised integer ``txId``, Elliptic2's ``clId``.
 2. :meth:`AddressCanonicalizerImpl.build_index` - the bijective
    ``canonical_address <-> node_id`` map, annotated with the CTI feeds each
-   address appears in, persisted to ``address_index.parquet`` for Member 5.
+   address appears in, persisted to ``address_index.parquet`` for attribution.
 
 Feed entries are *always* validated strictly (real checksum), whatever the
 instance's ``strict`` setting, so a typo in a feed is reported rather than

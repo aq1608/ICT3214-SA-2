@@ -1,4 +1,4 @@
-"""Statistical validation of synthetic data (Member 2).
+"""Statistical validation of synthetic data.
 
 MMD + first-Wasserstein distance on node-degree and clustering-coefficient
 distributions. See Requirements 3.5, 3.6.

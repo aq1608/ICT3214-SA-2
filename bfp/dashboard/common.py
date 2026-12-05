@@ -118,7 +118,7 @@ _REPORT_RE = re.compile(
 def parse_report_md(text: str) -> list[dict]:
     """Fallback: recover structured reports from the narrative `report.md`."""
     starts = [m.start() for m in _MD_HEAD.finditer(text)]
-    if starts:  # Member 5 markdown format
+    if starts:  # forensic-report markdown format
         blocks = [text[a:b] for a, b in zip(starts, starts[1:] + [len(text)])]
         return [r for r in (_parse_md_block(b.rstrip().removesuffix("---")) for b in blocks) if r]
     out = []  # legacy plain-text format
@@ -157,7 +157,7 @@ _MD_HEAD = re.compile(r"^# Forensic report - node (\d+)", re.M)
 
 
 def _parse_md_block(block: str) -> dict | None:
-    """One Member-5 markdown report (``# Forensic report - node N`` ...)."""
+    """One forensic-report markdown file (``# Forensic report - node N`` ...)."""
     head = _MD_HEAD.search(block)
     if not head:
         return None
@@ -375,7 +375,7 @@ def pass_mark(b) -> str:
 
 
 def load_coverage() -> dict | None:
-    """Member 5's attribution coverage (`scripts/run_attribution.py`), if run."""
+    """The attribution coverage (`scripts/run_attribution.py`), if run."""
     return load(f"{REPORTS}/attribution/coverage.json")
 
 

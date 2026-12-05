@@ -1,4 +1,4 @@
-"""Member 1 - ONE command to rebuild the graph, splits and address index from raw files.
+"""ONE command to rebuild the graph, splits and address index from raw files.
 
     python scripts/build_data.py                                   # uses configs/default.yaml
     python scripts/build_data.py --dataset elliptic++wallets --out artifacts/wallets
@@ -166,7 +166,7 @@ def render_markdown(r: dict) -> str:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Build graph + splits + address index (Member 1)")
+    ap = argparse.ArgumentParser(description="Build graph + splits + address index")
     ap.add_argument("--config", default="configs/default.yaml")
     ap.add_argument("--raw", help="raw dataset dir (default: data.raw_dir in config)")
     ap.add_argument("--dataset", help="override data.dataset")

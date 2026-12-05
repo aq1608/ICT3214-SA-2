@@ -1,4 +1,4 @@
-"""Synthetic minority-class generators (Member 2).
+"""Synthetic minority-class generators.
 
 Each implements the ``Generator`` protocol: fit(train) then generate(n). Every
 produced row MUST be stamped Provenance.SYNTHETIC (design Property 5). Calling

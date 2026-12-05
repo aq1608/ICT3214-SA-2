@@ -1,4 +1,4 @@
-"""Artifact I/O for the data layer (Member 1).
+"""Artifact I/O for the data layer.
 
 The reading side is deliberately boring: every array is a plain ``.npy`` so any
 package can load it with numpy alone (packages may only import

@@ -1,4 +1,4 @@
-"""Property-based tests for bfp.synth (Member 2).
+"""Property-based tests for bfp.synth.
 
 Property 5 - synthetic provenance always labelled. Plus: generate-before-fit
 raises, no real (incl. held-out) row is ever emitted, no val/test label is used,

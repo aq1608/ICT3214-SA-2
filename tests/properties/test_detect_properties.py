@@ -1,4 +1,4 @@
-"""Property-based tests for bfp.detect (Members 3 & 4).
+"""Property-based tests for bfp.detect.
 
 Property 8 - score range & purity: for ANY graph a fitted detector is asked to
 score via ``score_graph`` (any size, features, edges), it returns exactly one

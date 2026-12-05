@@ -1,4 +1,4 @@
-"""Temporal GNN detector - TGAT-style time attention (Member 4).
+"""Temporal GNN detector - TGAT-style time attention.
 
 Adds transaction *timing* to the static graph signal so time-based laundering
 patterns are detectable. The published TGN/TGAT stack rides on
@@ -63,7 +63,7 @@ def _gat_net(in_dim: int, hidden_dim: int, num_layers: int, heads: int, dropout:
 
 
 class TemporalGnnDetector(InductiveGnnDetector):
-    """Temporal-attention GNN (TGAT-style) on core PyG. Member 4."""
+    """Temporal-attention GNN (TGAT-style) on core PyG."""
 
     model_id = "temporal_gnn"
 

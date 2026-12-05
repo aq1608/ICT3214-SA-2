@@ -41,7 +41,7 @@ bitcoind (regtest) ──RPC──► simulator   licit traffic + laundering cam
         │                       └─► artifacts/live/ground_truth.json (who the attacker is)
         └──RPC──► monitor      new block → address graph → StreamingScorerImpl(ChainRiskDetector)
                                 + LearnedChainDetector (trained model, when its checkpoint exists)
-                                → FeedMatcher / ActorClusterer / ATT&CK / STIX (Member 5)
+                                → FeedMatcher / ActorClusterer / ATT&CK / STIX
                                 → FundFlowTracer → ForensicReporter
                                 └─► artifacts/live/{state,alerts,graph,timeline,stix}.json
                                 └─► artifacts/live/dataset_{addresses,payments,snapshots}.csv
@@ -283,9 +283,33 @@ whose laundering typologies are the same ones the rules were written for, so
 accuracy claim. Real chains have CoinJoins, exchange hot wallets, address reuse
 and much more noise. Real taint analysis also needs service clustering, so
 taint stops at exchanges. Our 6-hop cap is a crude stand-in for that. The
-benchmarked detection results are still the Elliptic ones (Members 3/4). The first table above was measured
+benchmarked detection results are still the Elliptic ones. The first table above was measured
 before the trained model was added; with it running, the monitor's combined
 precision is the 0.859 of the second table.
+
+### Long run (25 Nov 2026, current)
+
+The most recent saved run (`artifacts/live/state.json`): the demo chain left
+running for about 11 hours with automatic campaigns, up to block height 4,518.
+101 campaigns ran to completion, putting 2,021 attacker addresses on chain among
+37,536 addresses in total.
+
+| Detector | Attacker addresses caught | False alarms | Precision | Recall |
+|---|---|---|---|---|
+| Rules + anomaly | 2,021 / 2,021 | 2 | 0.999 | 1.000 |
+| Trained model | 1,979 / 2,021 | 286 | 0.874 | 0.979 |
+| **Either (what the monitor alerts on)** | **2,021 / 2,021** | **288** | **0.875** | **1.000** |
+
+- Every laundering stage was caught in full by the rules. The trained model
+  missed 39 of 505 peel cash-outs and 3 of 102 ransom addresses, the same
+  stages it was weakest on in its own test campaigns.
+- No exchange deposit address that received illicit funds was flagged (0 of
+  101), as intended: the exchange is a victim of the cash-out, not an attacker.
+- Mean block latency was about 193 ms (maximum 600 ms) against the 2,000 ms
+  budget, with the address graph grown to 37,536 addresses and 86,337 edges.
+- The precision and recall on the dashboard's Live chain and About pages are
+  recomputed from the live state on every block, so a fresh or reset chain
+  shows its own numbers, not these.
 
 ---
 

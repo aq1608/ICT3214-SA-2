@@ -1,4 +1,4 @@
-"""Property-based tests for bfp.attribute (Member 5).
+"""Property-based tests for bfp.attribute.
 
 Property 6 - every exported STIX bundle is schema-valid STIX 2.1, and invalid
              bundles are rejected with StixValidationError.

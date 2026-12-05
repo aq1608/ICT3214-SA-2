@@ -1,6 +1,6 @@
 """Frozen data models shared across the pipeline.
 
-These dataclasses are the on-disk / in-memory contract between members. They
+These dataclasses are the on-disk / in-memory contract between packages. They
 carry no business logic. Import from ``bfp.contracts``.
 """
 from __future__ import annotations
@@ -12,7 +12,7 @@ import numpy as np
 
 @dataclass(frozen=True)
 class GraphArtifacts:
-    """The processed wallet-transaction graph (Member 1 output).
+    """The processed wallet-transaction graph.
 
     Shapes:
         edge_index:    (2, E) int64 - source/dest node ids
@@ -41,7 +41,7 @@ class GraphArtifacts:
 
 @dataclass(frozen=True)
 class AddressIndex:
-    """Canonical address <-> node-id <-> (optional) feed-key map (Member 1)."""
+    """Canonical address <-> node-id <-> (optional) feed-key map."""
 
     canonical_address: np.ndarray  # str[]
     node_id: np.ndarray            # int64[]
@@ -69,7 +69,7 @@ class NodeFeatures:
 
 @dataclass(frozen=True)
 class FeedHit:
-    """A wallet matched against a CTI feed (Member 5)."""
+    """A wallet matched against a CTI feed."""
 
     wallet: str
     feed: str       # "ofac" | "ransomwhere" | "cryptoscamdb"
@@ -78,7 +78,7 @@ class FeedHit:
 
 @dataclass(frozen=True)
 class ActorCluster:
-    """A cluster of wallets attributed to an actor/campaign (Member 5).
+    """A cluster of wallets attributed to an actor/campaign.
 
     ``label is None`` is the honest "unattributed" outcome.
     """
@@ -91,7 +91,7 @@ class ActorCluster:
 
 @dataclass(frozen=True)
 class Attribution:
-    """Attribution verdict surfaced for a flagged node (Member 5)."""
+    """Attribution verdict surfaced for a flagged node."""
 
     actor: ActorCluster | None
     label: str | None
@@ -101,7 +101,7 @@ class Attribution:
 
 @dataclass(frozen=True)
 class Explanation:
-    """SubgraphX / GNNExplainer output for a flagged node (Member 5)."""
+    """SubgraphX / GNNExplainer output for a flagged node."""
 
     subgraph: list[int]
     fidelity: float
@@ -111,14 +111,14 @@ class Explanation:
 
 @dataclass(frozen=True)
 class Path:
-    """A traced fund-flow path: an ordered list of node ids (Member 5)."""
+    """A traced fund-flow path: an ordered list of node ids."""
 
     nodes: list[int]
 
 
 @dataclass(frozen=True)
 class ForensicReport:
-    """Investigator-ready forensic report (Member 5)."""
+    """Investigator-ready forensic report."""
 
     node_id: int
     risk_score: float

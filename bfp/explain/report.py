@@ -1,4 +1,4 @@
-"""Forensic report generation (Member 5).
+"""Forensic report generation.
 
 Render verdict (ILLICIT if risk >= threshold else LICIT), attribution (actor or
 explicit unattributed), ATT&CK tags, STIX reference, traced fund-flow path, and
