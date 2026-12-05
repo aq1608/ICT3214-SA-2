@@ -1,4 +1,4 @@
-"""Per-node attribution + coverage numbers (Member 5).
+"""Per-node attribution + coverage numbers.
 
 ``attribution_for`` turns the clusters into the :class:`Attribution` shown for
 one flagged node (a wallet, or a transaction through its input/output

@@ -1,4 +1,4 @@
-"""Graph helpers for the explain package (Member 5): CSR adjacency, BFS, subgraphs.
+"""Graph helpers for the explain package: CSR adjacency, BFS, subgraphs.
 
 Plain numpy so they scale to the 822k-node / 2.8M-edge wallet graph without
 networkx. Adjacency is cached per ``edge_index`` array (held by reference, so

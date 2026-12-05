@@ -1,7 +1,7 @@
 """Typed interfaces (Protocols) every component implements.
 
-These decouple members: a package depends only on these Protocols and the
-data models, never on another member''s concrete classes. Import from
+These decouple the packages: a package depends only on these Protocols and
+the data models, never on another package's concrete classes. Import from
 ``bfp.contracts``.
 """
 from __future__ import annotations
@@ -26,7 +26,7 @@ from .schema import (
 
 @runtime_checkable
 class DetectorInference(Protocol):
-    """The documented winning-detector contract (Members 3&4 -> 5&6)."""
+    """The documented winning-detector contract."""
 
     def score(self, node_ids: Sequence[int]) -> np.ndarray:
         """Return P(illicit) in [0, 1] for each node id, in input order."""
@@ -43,7 +43,7 @@ class DetectorInference(Protocol):
     def threshold(self) -> float: ...
 
 
-# ----- Member 1: data -----
+# ----- data -----
 class GraphBuilder(Protocol):
     def build(self, raw_dir: str, cfg: object) -> GraphArtifacts: ...
 
@@ -59,7 +59,7 @@ class AddressCanonicalizer(Protocol):
     ) -> AddressIndex: ...
 
 
-# ----- Member 2: synth -----
+# ----- synth -----
 class Generator(Protocol):
     name: str
 
@@ -72,7 +72,7 @@ class DistributionValidator(Protocol):
     def wasserstein1(self, real: np.ndarray, synth: np.ndarray) -> float: ...
 
 
-# ----- Members 3 & 4: detect -----
+# ----- detect -----
 class Detector(DetectorInference, Protocol):
     def fit(
         self,
@@ -85,12 +85,12 @@ class Detector(DetectorInference, Protocol):
     def load(cls, path: str) -> "Detector": ...
 
 
-# ----- Member 6: eval -----
+# ----- eval -----
 class Evaluator(Protocol):
     def evaluate(self, y_true: np.ndarray, y_score: np.ndarray) -> EvaluationResult: ...
 
 
-# ----- Member 5: attribute -----
+# ----- attribute -----
 class FeedMatcher(Protocol):
     def match(
         self, wallets: Sequence[str], index: AddressIndex
@@ -111,7 +111,7 @@ class StixExporter(Protocol):
     def export(self, actor: ActorCluster, wallets: Sequence[str]) -> dict: ...
 
 
-# ----- Member 5: explain -----
+# ----- explain -----
 class Explainer(Protocol):
     def explain(
         self, detector: DetectorInference, graph: GraphArtifacts, node_id: int
@@ -134,7 +134,7 @@ class ForensicReporter(Protocol):
     ) -> ForensicReport: ...
 
 
-# ----- Member 6: stream -----
+# ----- stream -----
 class StreamingScorer(Protocol):
     def ingest(self, events: Sequence[object]) -> None: ...
     def score_window(self, t: int) -> Mapping[int, float]: ...

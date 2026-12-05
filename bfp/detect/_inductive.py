@@ -1,4 +1,4 @@
-"""Shared strict-inductive GNN base for the Member 4 detectors.
+"""Shared strict-inductive GNN base for the temporal and subgraph detectors.
 
 Every GNN built on this base:
 
@@ -7,16 +7,16 @@ Every GNN built on this base:
   test-period node, edge or feature is ever seen during training;
 - early-stops on validation illicit-class AUPRC, computed on the subgraph up to
   the last validation step (still no test-period data);
-- trains with class-weighted **focal loss** (``loss="focal"``, the README spec
-  for the Member 4 models) or plain class-weighted cross-entropy (``loss="ce"``);
+- trains with class-weighted **focal loss** (``loss="focal"``, the default
+  for these models) or plain class-weighted cross-entropy (``loss="ce"``);
 - tunes its operating threshold to the F1-best point on validation;
-- scores *any* graph it is given in ``score_graph``. This is what Member 5's
+- scores *any* graph it is given in ``score_graph``. This is what the
   SubgraphX / GNNExplainer rely on: they call ``score_graph`` on masked copies
   of a node's computation graph, so the result must change when the graph does.
 
 Plain message passing without batch statistics (no BatchNorm) keeps disjoint
 components independent, so scoring a disjoint union of graphs equals scoring
-each one separately (Member 5 batches masked copies this way).
+each one separately.
 
 Subclasses implement ``_build_module`` and may override ``_node_inputs`` (extra
 per-node inputs, e.g. a time encoding) and ``_extra_loss`` (e.g. a contrastive
@@ -69,7 +69,7 @@ def focal_loss(logits, target, weight=None, gamma: float = 2.0):
 
 
 class InductiveGnnDetector(BaseDetector):
-    """Base for strict-inductive GNN detectors (Member 4)."""
+    """Base for strict-inductive GNN detectors."""
 
     model_id = "inductive_gnn"
 

@@ -1,4 +1,4 @@
-"""Feed matching against crypto-IOC feeds (Member 5).
+"""Feed matching against crypto-IOC feeds.
 
 Honest attribution: a hit is returned only when the wallet''s canonical feed key
 byte-equals a validated feed entry; never fabricate a match (design Property 7).
@@ -6,7 +6,7 @@ Feeds are untrusted external data - schema-validate and reject bad entries.
 See Requirements 7.1-7.3, 7.8, 7.9.
 
 The validated feed entries are the ``AddressIndex`` rows whose ``feed_key`` is
-set: Member 1 builds that column only from feed entries that passed full
+set: the data layer builds that column only from feed entries that passed full
 Base58Check / bech32 checksum validation. ``feed_key`` is a ``|``-joined list
 of feed names (``"ofac|ransomwhere"``). A wallet matching such a row yields one
 :class:`FeedHit` per feed named, with ``FeedHit.feed_key`` = the canonical key
@@ -30,7 +30,7 @@ class FeedMatcherImpl:
         canonicalize: maps a wallet string to its canonical key, returning
             ``None`` (or raising ``ValueError``) to reject it. Defaults to
             :func:`~bfp.attribute.context.normalize_address`; integration code
-            may pass Member 1's ``AddressCanonicalizerImpl().try_canonicalize``.
+            may pass the data layer's ``AddressCanonicalizerImpl().try_canonicalize``.
         feeds: feed names accepted from the index; any other name is rejected
             and counted in :attr:`last_report`.
         feed_entries: optional second source of truth, ``{feed: canonical

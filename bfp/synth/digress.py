@@ -1,4 +1,4 @@
-"""DiGress-style discrete denoising diffusion for laundering subgraphs (Member 2).
+"""DiGress-style discrete denoising diffusion for laundering subgraphs.
 
 Faithful to the DiGress framework (Vignac et al., ICLR 2023, arXiv:2209.14734):
 

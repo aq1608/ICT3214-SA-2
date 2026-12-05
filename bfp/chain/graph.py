@@ -2,7 +2,7 @@
 
 Nodes are addresses, edges are "funds moved from input address a to output
 address b" within one transaction - the same framing as the Elliptic++ wallet
-graph Member 1 uses for attribution. Blocks are read with
+graph used for attribution. Blocks are read with
 ``getblock <hash> 3`` (inputs carry their ``prevout``), so no wallet or
 address index is needed on the node.
 

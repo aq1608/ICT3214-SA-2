@@ -1,4 +1,4 @@
-"""Headless unit tests for the dashboard data layer (Member 6).
+"""Headless unit tests for the dashboard data layer.
 
 Tests the pure artifact loaders and page registry without launching Streamlit
 (Requirement 12.2 missing-stage logic is exercised via the loaders returning
@@ -157,7 +157,7 @@ Explanation unavailable (not computed yet - explanations run offline).
 """
 
 
-def test_parse_report_md_member5_markdown():
+def test_parse_report_md_forensic_markdown():
     a, b = pages.parse_report_md(_MD5)
     assert a["node_id"] == 41035 and a["actor"] == "Locky" and a["risk_score"] == 0.975
     assert a["wallets"] == ["1aaa", "1bbb"] and a["attack_techniques"] == ["T1486", "T1657"]

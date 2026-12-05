@@ -1,4 +1,4 @@
-"""SubgraphX (primary) + GNNExplainer (baseline) explainers (Member 5).
+"""SubgraphX (primary) + GNNExplainer (baseline) explainers.
 
 SubgraphX returns a connected subgraph with fidelity, sparsity in [0,1]. On
 failure or >60s budget, fall back to GNNExplainer and flag non-primary use.

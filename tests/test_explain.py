@@ -1,4 +1,4 @@
-"""Unit tests for explainability components (Member 5 implementation)."""
+"""Unit tests for explainability components."""
 from __future__ import annotations
 
 import math

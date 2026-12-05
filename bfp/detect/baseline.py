@@ -4,7 +4,7 @@ RandomForestDetector is the supervised, class-weighted baseline that the graph
 and temporal models must beat on illicit-class AUPRC. IsolationForestDetector is
 an unsupervised anomaly-detection control. Both operate purely on the node
 feature matrix via scikit-learn, so they depend only on `bfp.contracts` (not on
-Member 1's real graph) and can be developed and tested against a mock graph.
+the real data build) and can be developed and tested against a mock graph.
 """
 from __future__ import annotations
 

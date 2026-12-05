@@ -1,6 +1,6 @@
-# Member 2 - Synthetic data README
+# Synthetic data README
 
-Everything in `bfp/synth/` plus `scripts/run_synth.py`. Needs Member 1's
+Everything in `bfp/synth/` plus `scripts/run_synth.py`. Needs the data build's
 `artifacts/graph` + `artifacts/splits`.
 
 ```bash
@@ -63,13 +63,13 @@ train-illicit nodes (and 20% of DiGress's real subgraphs) from fitting and compa
 * every metric next to the **real-vs-real noise floor**; read the "MMD / floor" column -
   an absolute threshold below the floor cannot be met even by real data;
 * ablation probe: RandomForest on `[x, mean-neighbour x]`, val illicit AUPRC with vs
-  without each augmentation (first signal; Members 3/4 confirm with their models).
+  without each augmentation (a first signal; the detector benchmarks confirm it).
 
-## Outputs for Members 3 & 4
+## Outputs for the detectors
 
 ```
 artifacts/synth/<method>/graph/   same format as artifacts/graph (real + synthetic rows; provenance 1 = synthetic)
-artifacts/synth/<method>/splits/  same val/test as Member 1; synthetic ids added to train only
+artifacts/synth/<method>/splits/  same val/test as the real data; synthetic ids added to train only
 artifacts/synth/<method>/synthetic_meta.json   parents (SMOTE-family), subgraph_ids + typologies (DiGress)
 artifacts/synth/validation_report.md / .json   tables + the recommendation of which method to use where
 artifacts/synth/plots/*.png                    degree / clustering histograms, feature-MMD bar chart
@@ -78,7 +78,7 @@ artifacts/synth/plots/*.png                    degree / clustering histograms, f
 Point your loader at `artifacts/synth/<method>` instead of `artifacts` - nothing else
 changes. Evaluate on val/test exactly as before (they contain no synthetic rows).
 The default target ratio is 1:3 in train (`synth.target_ratio`); the real train ratio
-is ~1:9 (see Member 1's `data_report.md`).
+is ~1:9 (see `data_report.md`).
 
 ## Measured on this machine (mock data - plumbing check only, NOT results)
 

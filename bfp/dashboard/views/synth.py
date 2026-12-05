@@ -75,7 +75,7 @@ def synthetic_validation() -> None:
     if recs:
         with st.expander("First-signal advice from the generator run (Random-Forest probe on "
                          "validation data, before the full retraining above)"):
-            for line in recs:  # the report addresses team members; the reader only needs the advice
+            for line in recs:  # older reports prefix each line with its audience; the reader only needs the advice
                 st.markdown("- " + re.sub(r"^Members? [\d &]+ - ", "", line))
 
     thr = rep.get("thresholds") or {}

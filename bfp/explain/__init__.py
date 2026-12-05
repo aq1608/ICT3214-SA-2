@@ -1,4 +1,4 @@
-"""Member 5 - Explainability & forensic reporting.
+"""Explainability & forensic reporting.
 
 Wrap the winning detector with SubgraphX (primary) + GNNExplainer (baseline),
 trace fund-flow paths, and render forensic reports. Explanation runs OFFLINE/

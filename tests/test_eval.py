@@ -1,4 +1,4 @@
-"""Unit tests for the shared Evaluator input validation (Member 6).
+"""Unit tests for the shared Evaluator input validation.
 
 Covers Requirements 6.7 (length mismatch) and 6.8 (empty / out-of-range scores),
 plus the core metric values on a known example.

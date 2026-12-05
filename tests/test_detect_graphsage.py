@@ -1,4 +1,4 @@
-"""Unit tests for Member 3 GraphSageDetector.
+"""Unit tests for GraphSageDetector.
 
 Skipped automatically when torch / torch-geometric are not installed (the
 `[graphml]` extra), so the suite stays green for teammates and CI that only

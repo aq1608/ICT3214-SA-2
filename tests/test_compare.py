@@ -1,4 +1,4 @@
-"""Tests for focal loss and honest model selection in ``compare_models`` (Member 4)."""
+"""Tests for focal loss and honest model selection in ``compare_models``."""
 from __future__ import annotations
 
 import json
@@ -47,7 +47,7 @@ def test_focal_downweights_easy_examples():
 def test_loss_defaults_and_roundtrip(tmp_path, mock_training_graph, mock_split):
     assert TemporalGnnDetector().loss == "focal"
     assert SubgraphContrastiveDetector().loss == "focal"
-    assert WalletGraphSageDetector().loss == "ce"   # unchanged: Member 5's scores
+    assert WalletGraphSageDetector().loss == "ce"   # unchanged: the attribution scores
     with pytest.raises(ValueError):
         TemporalGnnDetector(loss="mse")
     det = TemporalGnnDetector(hidden_dim=16, heads=2, epochs=3, focal_gamma=1.5)

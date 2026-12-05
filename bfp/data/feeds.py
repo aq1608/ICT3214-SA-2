@@ -1,4 +1,4 @@
-"""CTI feed parsing for address alignment (Member 1, shared with Member 5).
+"""CTI feed parsing for address alignment.
 
 Reads whatever ``scripts/fetch_data.py`` downloaded into ``data/raw/feeds`` and
 returns the raw Bitcoin address strings per feed, plus a tidy table of every

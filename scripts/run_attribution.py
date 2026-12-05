@@ -1,4 +1,4 @@
-"""Attribution run on the Elliptic++ wallet graph (Member 5).
+"""Attribution run on the Elliptic++ wallet graph.
 
 Matches flagged wallets against the CTI feeds, clusters them into actors,
 maps ATT&CK techniques, exports STIX 2.1 bundles and writes the attribution
@@ -10,7 +10,7 @@ coverage numbers for the evaluation.
                                                            # validation-tuned one
     python scripts/run_attribution.py --reports 20         # + forensic reports (needs --scores)
 
-Inputs (Member 1, see docs/DATA.md section 9): artifacts/wallets/graph,
+Inputs: artifacts/wallets/graph,
 artifacts/wallets/address_index.parquet, artifacts/feed_addresses.parquet.
 Outputs: artifacts/reports/attribution/{coverage.json,coverage.md,clusters.json,stix/},
 and with --reports, artifacts/reports/forensic/.

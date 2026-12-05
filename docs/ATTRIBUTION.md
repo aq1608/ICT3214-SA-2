@@ -1,4 +1,4 @@
-# Attribution & explainability (`bfp.attribute`, `bfp.explain`) - Member 5
+# Attribution & explainability (`bfp.attribute`, `bfp.explain`)
 
 Turns a detector flag into evidence. **Attribute:** which known actor (if any)
 is behind a flagged wallet. **Explain:** why the model flagged it and where the
@@ -13,7 +13,7 @@ python scripts/run_attribution.py --scores artifacts/scores_wallets.npy --report
 pytest tests/properties/test_attribute_properties.py tests/properties/test_explain_properties.py
 ```
 
-Needs Member 1's `artifacts/wallets/graph`, `artifacts/wallets/address_index.parquet`
+Needs the data build's `artifacts/wallets/graph`, `artifacts/wallets/address_index.parquet`
 and `artifacts/feed_addresses.parquet`. Writes `artifacts/reports/attribution/`
 (`coverage.json|md`, `clusters.json`, `stix/<actor_id>.json`) and, with
 `--reports`, `artifacts/reports/forensic/node_<id>.{md,json,stix.json}`.
@@ -38,7 +38,7 @@ data. Their verdict still comes from their own score.
 
 | Stage | Class | Rule |
 |---|---|---|
-| Feed match | `FeedMatcherImpl` | A hit iff the wallet's canonical key **byte-equals** an `address_index` row whose `feed_key` Member 1 built from checksum-validated feed entries. Unknown feed names, malformed rows and duplicate keys in the index are rejected (`SchemaError` / counted). Optional `feed_entries` cross-check. |
+| Feed match | `FeedMatcherImpl` | A hit iff the wallet's canonical key **byte-equals** an `address_index` row whose `feed_key` the data build made from checksum-validated feed entries. Unknown feed names, malformed rows and duplicate keys in the index are rejected (`SchemaError` / counted). Optional `feed_entries` cross-check. |
 | Clustering | `ActorClustererImpl` | (1) wallets the feeds tie to the same named actor (ransomware family / scam domain / OFAC SDN entity, e.g. `HYDRA MARKET`) merge; a listing with no name (`ofac-listed`) never merges on list membership alone. (2) Directly linked wallets merge **only if they carry the same label** - a feed label is never spread to a wallet the feed does not list. Unattributed clusters: `label=None`, `actor_id="unattributed-..."`. |
 | ATT&CK | `AttackMapperImpl` | Criteria on the feed category only: ransomware -> T1486 + T1657; phishing -> T1566 + T1657; scam -> T1657. OFAC listing alone -> none (legal status, not behaviour). No on-chain-only mappings: ATT&CK has no laundering technique. |
 | STIX 2.1 | `StixExporterImpl` | identity (producer) + threat-actor (`criminal`, or `unknown` when unattributed) + per wallet: `cryptocurrency-wallet` SCO, indicator, `indicates` relationship + per technique: attack-pattern, `uses` relationship. UUIDv5 ids (deterministic); `validate_bundle` checks structure and refs, then `stix2.parse`. Invalid -> `StixValidationError`, never written. |
@@ -61,7 +61,7 @@ Both explainers are **model-agnostic**: they only call
 (removed node = zeroed features + dropped edges). Fidelity = prediction drop
 when the explanation is removed (Fidelity+), sparsity = 1 - |S| / |computation graph|.
 Masked copies are scored in batches as one disjoint-union graph (~45x fewer
-calls, identical results - tested). **Member 4:** this requires `score_graph`
+calls, identical results - tested). This requires the detector's `score_graph`
 to score each connected component independently, which any message-passing
 GNN does; if the winning detector uses whole-graph statistics, pass
 `batch_size=1`.

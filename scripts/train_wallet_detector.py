@@ -1,4 +1,4 @@
-"""Train the wallet-level detector and export wallet scores for Member 5.
+"""Train the wallet-level detector and export wallet scores for attribution.
 
 Trains `WalletGraphSageDetector` strict-inductively on the Elliptic++ wallet
 graph (fingerprint 76675f92...), evaluates it on the test wallets (steps 35-49)
@@ -19,7 +19,7 @@ The threshold is the F1-best point on the validation wallets (steps 30-34), neve
 its class-weighted loss pushes scores up. Everything downstream (attribution
 coverage, the dashboard) reads the tuned threshold from the result JSON.
 
-Member 5 then runs:
+Then run attribution:
     python scripts/run_attribution.py --scores artifacts/scores_wallets.npy --reports 20
     (it reads the tuned threshold from the result JSON)
 
@@ -108,7 +108,7 @@ def main() -> int:
           f"precision {prec:.4f} recall {rec:.4f} F1 {f1:.4f}")
     print(f"flagged wallets (all {graph.num_nodes:,}): {flagged:,}")
     print(f"wrote {args.scores}, {args.checkpoint}")
-    print(f"\nMember 5: python scripts/run_attribution.py --scores {args.scores} --reports 20")
+    print(f"\nNext: python scripts/run_attribution.py --scores {args.scores} --reports 20")
     return 0
 
 

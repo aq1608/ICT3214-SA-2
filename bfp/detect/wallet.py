@@ -1,6 +1,6 @@
-"""Wallet-level detector for attribution (Member 4 -> Member 5).
+"""Wallet-level detector for attribution.
 
-Member 5's attribution and forensic reports work on the Elliptic++ **wallet**
+The attribution and forensic reports work on the Elliptic++ **wallet**
 graph (real Bitcoin addresses), so they need P(illicit) per wallet, and their
 SubgraphX / GNNExplainer need a detector whose ``score_graph`` runs on masked
 copies of a wallet's neighbourhood. This is an inductive GraphSAGE trained on
@@ -8,7 +8,7 @@ the wallet graph with the same strict-inductive protocol as the transaction
 GNNs (see `_inductive.py`).
 
 Caveat to report: several Elliptic++ wallet features are lifetime aggregates
-computed over the full history (Member 1's data notes), so wallet-level numbers
+computed over the full history, so wallet-level numbers
 carry some look-ahead even though training only sees train-period wallets and
 their edges.
 """
@@ -18,7 +18,7 @@ from ._inductive import InductiveGnnDetector
 
 
 class WalletGraphSageDetector(InductiveGnnDetector):
-    """Inductive GraphSAGE on the Elliptic++ wallet graph. Member 4."""
+    """Inductive GraphSAGE on the Elliptic++ wallet graph."""
 
     model_id = "wallet_graphsage"
 

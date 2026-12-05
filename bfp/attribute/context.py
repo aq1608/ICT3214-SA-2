@@ -1,15 +1,15 @@
-"""Feed context + address normalisation shared by the attribution stages (Member 5).
+"""Feed context + address normalisation shared by the attribution stages.
 
-The address index (Member 1) says *which* feeds list a wallet; this module adds
+The address index says *which* feeds list a wallet; this module adds
 *what* the feed says about it (ransomware family, scam domain, category), read
 from ``artifacts/feed_addresses.parquet`` with plain pandas - packages may not
 import ``bfp.data``.
 
-``normalize_address`` is a light, non-validating mirror of Member 1's canonical
+``normalize_address`` is a light, non-validating mirror of the data layer's canonical
 form (strip whitespace / URI scheme / query, fold uniform-case bech32 to lower
 case, keep Base58 verbatim). It never *creates* a match: a hit still needs the
-result to byte-equal a key that Member 1 validated with full checksums.
-Integration code can inject Member 1's real canonicalizer instead.
+result to byte-equal a key that the data layer validated with full checksums.
+Integration code can inject the real ``bfp.data`` canonicalizer instead.
 """
 from __future__ import annotations
 
@@ -88,7 +88,7 @@ def build_feed_context(rows: Iterable[Mapping[str, object]]) -> dict[str, tuple[
 
 
 def load_feed_context(path: str = "artifacts/feed_addresses.parquet") -> dict[str, tuple[FeedRecord, ...]]:
-    """Read Member 1's ``feed_addresses.parquet`` into a :data:`FeedContext`."""
+    """Read the data layer's ``feed_addresses.parquet`` into a :data:`FeedContext`."""
     import pandas as pd
 
     df = pd.read_parquet(path)

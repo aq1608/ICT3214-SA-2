@@ -44,7 +44,7 @@ The sidebar's **Glossary** defines every term.
 
 | Box | Figure | What it shows | How to read it |
 |---|---|---|---|
-| 1 · Detect | Test AUPRC · Random Forest = **0.719** | Quality of the selected detector on the test period it never saw | 0 to 1, higher is better; random guessing is about 0.07. The caption adds what that means in practice: flagging its top 4% of scores it catches 58% of illicit transactions with 94% of its alerts correct |
+| 1 · Detect | Test AUPRC · Random Forest = **0.803** | Quality of the selected detector on the test period it never saw | 0 to 1, higher is better; random guessing is about 0.07. The caption adds what that means in practice: how many illicit transactions it catches, and how many of its alerts are correct |
 | 2 · Attribute | Named actors found = **9** | Groups of wallets that a threat feed names | Small on purpose: only 11 feed-listed wallets exist among 822,942, so most alerts cannot be named |
 | 3 · Explain | Forensic reports = **37** | Transactions that received a full written report | 25 top alerts + 12 that touch a feed-listed wallet. *Mean explanation fidelity* (0.65) says how well the explanations reproduce the model's scores on average |
 | Live · in real time | Live precision | Share of live alerts that are real attacker addresses | Checked against the simulator's answer key. The caption gives recall, alert count and which detectors are running |
@@ -94,6 +94,7 @@ predicting the future."
 | Random Forest | Many decision trees voting on each transaction's features |
 | Isolation Forest | Looks for "unusual" items without ever seeing labels. A baseline |
 | GraphSAGE | A graph neural network: also looks at each transaction's neighbours |
+| GCN / GAT | Two other graph neural networks (the *rolling* variants retrain as time moves on) |
 | Temporal GNN | A graph network that takes the time order into account |
 | Subgraph-contrastive GNN | A graph network trained to tell illicit neighbourhoods from licit ones |
 
@@ -121,11 +122,18 @@ Current values:
 
 | Model | Val AUPRC | Test AUPRC | Best F1 |
 |---|---|---|---|
-| Random Forest ★ | 0.975 | 0.719 | 0.719 |
-| Subgraph-contrastive GNN | 0.897 | 0.561 | 0.545 |
-| GraphSAGE | 0.747 | 0.495 | 0.503 |
-| Temporal GNN | 0.731 | 0.289 | 0.350 |
-| Isolation Forest | 0.100 | 0.037 | 0.001 |
+| Random Forest ★ | 0.986 | 0.803 | 0.808 |
+| GAT (rolling) | 0.917 | 0.531 | 0.551 |
+| Subgraph-contrastive GNN | 0.902 | 0.573 | 0.535 |
+| GAT | 0.892 | 0.497 | 0.443 |
+| GraphSAGE | 0.846 | 0.562 | 0.548 |
+| GCN (rolling) | 0.842 | 0.554 | 0.561 |
+| Temporal GNN | 0.785 | 0.426 | 0.447 |
+| GCN | 0.783 | 0.472 | 0.506 |
+| Isolation Forest | 0.096 | 0.036 | 0.001 |
+
+Full table, including the tuned Random Forest and per-period F1:
+`artifacts/results/comparison.md`.
 
 **What to say:** "Every model scores lower on test than on validation. The test
 period contains the shutdown at step 43, so this gap is the cost of the world

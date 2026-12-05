@@ -1,4 +1,4 @@
-"""Graph construction from Elliptic / Elliptic++ / Elliptic2 (Member 1).
+"""Graph construction from Elliptic / Elliptic++ / Elliptic2.
 
 One entry point, :meth:`GraphBuilderImpl.build`, turns a directory of raw CSVs
 into validated :class:`~bfp.contracts.GraphArtifacts`. Everything that can fail

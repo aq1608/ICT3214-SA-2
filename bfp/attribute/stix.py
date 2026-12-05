@@ -1,4 +1,4 @@
-"""STIX 2.1 bundle export (Member 5).
+"""STIX 2.1 bundle export.
 
 Produce schema-valid STIX 2.1 (spec_version "2.1", "<type>--<UUID>" ids): one
 cryptocurrency-address observable per wallet linked via one indicator and one

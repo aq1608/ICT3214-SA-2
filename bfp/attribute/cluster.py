@@ -1,4 +1,4 @@
-"""Actor / campaign clustering (Member 5).
+"""Actor / campaign clustering.
 
 Every cluster has >=1 wallet; each flagged wallet is in exactly one cluster.
 A cluster with no feed match is labelled "unattributed" but still grouped by

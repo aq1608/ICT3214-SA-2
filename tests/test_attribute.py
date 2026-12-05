@@ -1,4 +1,4 @@
-"""Unit tests for attribution components (Member 5 implementation)."""
+"""Unit tests for attribution components."""
 from __future__ import annotations
 
 import numpy as np

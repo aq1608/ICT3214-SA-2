@@ -1,4 +1,4 @@
-"""Fund-flow path tracing (Member 5).
+"""Fund-flow path tracing.
 
 Trace paths within <=max_hops; return an empty set with an explicit no-path
 indication when none found. See Requirements 9.3, 9.4.

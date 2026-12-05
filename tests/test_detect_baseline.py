@@ -1,6 +1,6 @@
-"""Unit tests for Member 3 baseline detectors (RandomForest / IsolationForest).
+"""Unit tests for the baseline detectors (RandomForest / IsolationForest).
 
-These exercise the parts of Member 3 that do not depend on other members: the
+These exercise the parts that do not depend on other packages: the
 scoring contract, class-weighted training, determinism, save/load, and
 unknown-id rejection, all against the mock training graph.
 """

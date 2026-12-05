@@ -1,10 +1,10 @@
-"""Member 2 - generate, validate and publish augmented training sets.
+"""Generate, validate and publish augmented training sets.
 
     python scripts/run_synth.py                         # all methods in configs/default.yaml
     python scripts/run_synth.py --methods smote digress --artifacts artifacts
     python scripts/run_synth.py --amlworld data/raw/amlworld/HI-Small_Trans.csv   # + simulator stats
 
-Reads Member 1's ``artifacts/graph`` + ``artifacts/splits``. For every method:
+Reads ``artifacts/graph`` + ``artifacts/splits``. For every method:
 
 1. hold out ``holdout_frac`` of the REAL train-illicit nodes (their labels are masked
    for fitting, so the generator never sees them) -> honest validation set;
@@ -16,10 +16,10 @@ Reads Member 1's ``artifacts/graph`` + ``artifacts/splits``. For every method:
    or held-out real laundering subgraphs (DiGress); always next to the real-vs-real
    noise floor;
 4. write ``artifacts/synth/<method>/graph`` + ``splits`` (same on-disk format as
-   Member 1, synthetic rows stamped SYNTHETIC, train-only) so Members 3/4 just point
-   their loaders at it;
+   the real data, synthetic rows stamped SYNTHETIC, train-only) so the detectors just
+   point their loaders at it;
 5. quick ablation: RandomForest on [x, mean-neighbour x] -> val AUPRC (illicit) with vs
-   without augmentation. A first signal only - Members 3/4 confirm with their models.
+   without augmentation. A first signal only - the detector benchmarks confirm it.
 
 Outputs ``artifacts/synth/validation_report.{json,md}`` and ``artifacts/synth/plots/*.png``.
 """
@@ -169,9 +169,9 @@ def plot_feature_mmd(rows: list[dict], floor: float, path: str) -> None:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Synthetic data generation + validation (Member 2)")
+    ap = argparse.ArgumentParser(description="Synthetic data generation + validation")
     ap.add_argument("--config", default="configs/default.yaml")
-    ap.add_argument("--artifacts", default=None, help="Member 1 output dir (default data.out_dir)")
+    ap.add_argument("--artifacts", default=None, help="Data build output dir (default data.out_dir)")
     ap.add_argument("--methods", nargs="*", default=None)
     ap.add_argument("--no-save", action="store_true", help="skip writing augmented graphs")
     ap.add_argument("--no-ablation", action="store_true")
@@ -331,15 +331,15 @@ def recommend(r: dict) -> list[str]:
 
     t = best(["smote", "ctgan", "tvae", "graphsmote"])
     if t:
-        rec.append(f"Member 3 - Random Forest / Isolation Forest: use `{t}` "
+        rec.append(f"Random Forest / Isolation Forest: use `{t}` "
                    f"(best {'val-AUPRC gain' if has_abl else 'feature MMD'} among generators that "
                    f"produce feature rows); keep class_weight='balanced' as the control.")
     gnn = best(["graphsmote", "digress"])
     if gnn:
-        rec.append(f"Member 3 - GraphSAGE: use `{gnn}` (synthetic nodes are wired into the graph); "
+        rec.append(f"GraphSAGE: use `{gnn}` (synthetic nodes are wired into the graph); "
                    "tabular generators add isolated nodes and should not be used for GNNs.")
     if "digress" in rows:
-        rec.append("Member 4 - Subgraph-contrastive / temporal GNN: use `digress` - it emits whole "
+        rec.append("Subgraph-contrastive / temporal GNN: use `digress` - it emits whole "
                    "labelled subgraphs with `subgraph_ids` and typologies (synthetic_meta.json); each "
                    "subgraph lives in one training time step, so temporal ordering is preserved.")
     for m, row in rows.items():
@@ -418,8 +418,8 @@ def render_md(r: dict) -> str:
             L.append(f"- {k}: {v['accounts']:,} accounts, {v['edges']:,} edges, "
                      f"{v['laundering_accounts']:,} laundering accounts; degree MMD vs Elliptic illicit "
                      f"{f(v['vs_elliptic_illicit_degree']['mmd'])}")
-    L += ["", "## Recommendation to Members 3 & 4", ""] + [f"- {x}" for x in r["recommendation"]]
-    L += ["", "Augmented sets: `artifacts/synth/<method>/graph` + `splits` (same format as Member 1; "
+    L += ["", "## Recommendation for the detectors", ""] + [f"- {x}" for x in r["recommendation"]]
+    L += ["", "Augmented sets: `artifacts/synth/<method>/graph` + `splits` (same format as the real data; "
           "synthetic rows have provenance=1 and appear in train only).", ""]
     return "\n".join(L)
 
